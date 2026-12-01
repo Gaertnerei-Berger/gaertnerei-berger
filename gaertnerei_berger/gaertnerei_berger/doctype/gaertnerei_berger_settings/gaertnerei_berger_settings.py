@@ -38,6 +38,36 @@ SALES_INVOICE_DATEV_BACKFILLS = (
 )
 
 
+# Purchase Invoices: same fills, from Credit To and Expense Account (GitLab #84).
+PURCHASE_INVOICE_DATEV_BACKFILLS = (
+	(
+		"Purchase Invoice: Account No",
+		"Purchase Invoice",
+		"custom_datev_account_no",
+		"Account",
+		"credit_to",
+		"account_number",
+	),
+	(
+		"Purchase Invoice Item: Account No",
+		"Purchase Invoice Item",
+		"custom_datev_account_no",
+		"Account",
+		"expense_account",
+		"account_number",
+	),
+	(
+		"Purchase Invoice Item: BU-Schlüssel",
+		"Purchase Invoice Item",
+		"custom_bu_schlussel",
+		"Item Tax Template",
+		"item_tax_template",
+		"custom_bu_schlussel",
+	),
+)
+PI_ITEM_TAX_TEMPLATE_LABEL = "Purchase Invoice Item: Item Tax Template"
+
+
 class GaertnereiBergerSettings(Document):
 	pass
 
@@ -53,31 +83,75 @@ def run_sales_invoice_datev_backfill():
 	`si_datev_backfill_done` back to 0 (e.g. with `frappe.client.set_value`).
 	"""
 	frappe.has_permission(SETTINGS_DOCTYPE, "write", throw=True)
-	_check_columns_exist()
+	_check_columns_exist(SALES_INVOICE_DATEV_BACKFILLS)
 
-	with filelock("gaertnerei_berger_si_datev_backfill"):
-		state = _get_backfill_state_for_update()
-		if cint(state.get("si_datev_backfill_done")):
-			frappe.throw(
-				_("This one-time operation has already been executed on {0} by {1}.").format(
-					format_datetime(state.get("si_datev_backfill_on")), state.get("si_datev_backfill_by")
-				)
-			)
-
-		results = {
+	def fill():
+		return {
 			label: _fill_empty_from_source(table, target_field, source_table, link_field, source_field)
 			for label, table, target_field, source_table, link_field, source_field in SALES_INVOICE_DATEV_BACKFILLS
 		}
 
+	return _run_once("si_datev_backfill", fill)
+
+
+@frappe.whitelist()
+def run_purchase_invoice_datev_backfill():
+	"""Fill empty DATEV fields on all Purchase Invoices, once per site (GitLab #84).
+
+	First sets the Item Tax Template chosen in `pi_item_tax_template` on submitted and
+	cancelled Purchase Invoice items that have none, then fills Account No and BU-Schlüssel
+	like the Sales Invoice backfill, so those items get their BU-Schlüssel too.
+
+	Only System Managers may run it. A second call is refused; to allow a rerun, set
+	`pi_datev_backfill_done` back to 0.
+	"""
+	frappe.has_permission(SETTINGS_DOCTYPE, "write", throw=True)
+	_check_columns_exist(PURCHASE_INVOICE_DATEV_BACKFILLS)
+
+	template = frappe.db.get_single_value(SETTINGS_DOCTYPE, "pi_item_tax_template", cache=False)
+	if not template:
+		frappe.throw(
+			_(
+				"Select the Item Tax Template for Purchase Invoice items without one, and save, before running."
+			)
+		)
+
+	def fill():
+		results = {PI_ITEM_TAX_TEMPLATE_LABEL: _set_missing_pi_item_tax_template(template)}
+		results.update(
+			{
+				label: _fill_empty_from_source(table, target_field, source_table, link_field, source_field)
+				for label, table, target_field, source_table, link_field, source_field in PURCHASE_INVOICE_DATEV_BACKFILLS
+			}
+		)
+		return results
+
+	return _run_once("pi_datev_backfill", fill)
+
+
+def _run_once(prefix, fill):
+	"""Run `fill()` under a file lock unless `<prefix>_done` is set, then record the run.
+
+	`fill` returns `{label: rows_filled}`; that dict is stored in `<prefix>_result` and returned.
+	"""
+	with filelock(f"gaertnerei_berger_{prefix}"):
+		state = _get_backfill_state_for_update(prefix)
+		if cint(state.get(f"{prefix}_done")):
+			frappe.throw(
+				_("This one-time operation has already been executed on {0} by {1}.").format(
+					format_datetime(state.get(f"{prefix}_on")), state.get(f"{prefix}_by")
+				)
+			)
+
+		results = fill()
+
 		frappe.db.set_single_value(
 			SETTINGS_DOCTYPE,
 			{
-				"si_datev_backfill_done": 1,
-				"si_datev_backfill_on": now_datetime(),
-				"si_datev_backfill_by": frappe.session.user,
-				"si_datev_backfill_result": "\n".join(
-					f"{_(label)}: {count}" for label, count in results.items()
-				),
+				f"{prefix}_done": 1,
+				f"{prefix}_on": now_datetime(),
+				f"{prefix}_by": frappe.session.user,
+				f"{prefix}_result": "\n".join(f"{_(label)}: {count}" for label, count in results.items()),
 			},
 		)
 		# Commit while the lock is still held. Frappe would only commit after the request
@@ -87,14 +161,14 @@ def run_sales_invoice_datev_backfill():
 	return results
 
 
-def _check_columns_exist():
+def _check_columns_exist(backfills):
 	"""Refuse to run, before writing anything, if a target or source column is missing.
 
 	Otherwise that backfill would be skipped and still be recorded as done.
 	"""
 	missing = [
 		f"{doctype}.{fieldname}"
-		for _label, table, target_field, source_table, link_field, source_field in SALES_INVOICE_DATEV_BACKFILLS
+		for _label, table, target_field, source_table, link_field, source_field in backfills
 		for doctype, fieldname in (
 			(table, target_field),
 			(table, link_field),
@@ -110,7 +184,7 @@ def _check_columns_exist():
 		)
 
 
-def _get_backfill_state_for_update():
+def _get_backfill_state_for_update(prefix):
 	"""Read the backfill state with a locking read, so it reflects the latest committed values.
 
 	A plain read could return an older snapshot (InnoDB REPEATABLE READ) and miss a run that
@@ -119,10 +193,10 @@ def _get_backfill_state_for_update():
 	rows = frappe.db.sql(
 		"""
 		SELECT field, value FROM `tabSingles`
-		WHERE doctype = %s AND field IN ('si_datev_backfill_done', 'si_datev_backfill_on', 'si_datev_backfill_by')
+		WHERE doctype = %s AND field IN (%s, %s, %s)
 		FOR UPDATE
 		""",
-		SETTINGS_DOCTYPE,
+		(SETTINGS_DOCTYPE, f"{prefix}_done", f"{prefix}_on", f"{prefix}_by"),
 	)
 	return dict(rows)
 
@@ -140,4 +214,24 @@ def _fill_empty_from_source(table, target_field, source_table, link_field, sourc
 	count = frappe.db.sql(f"SELECT COUNT(*) FROM {join} WHERE {where}")[0][0]
 	if count:
 		frappe.db.sql(f"UPDATE {join} SET tgt.`{target_field}` = src.`{source_field}` WHERE {where}")
+	return count
+
+
+def _set_missing_pi_item_tax_template(template):
+	"""Set `template` on Purchase Invoice items without an Item Tax Template, via raw SQL.
+
+	Only submitted and cancelled invoices: on a draft, the next save would recalculate taxes
+	from the new template. Only invoices of the template's company. `item_tax_rate` and all
+	amounts stay as they are; `modified` is not touched.
+	"""
+	join = "`tabPurchase Invoice Item` pii JOIN `tabPurchase Invoice` pi ON pi.name = pii.parent"
+	where = (
+		"IFNULL(pii.item_tax_template, '') = '' AND pi.docstatus IN (1, 2) "
+		"AND pi.company = (SELECT company FROM `tabItem Tax Template` WHERE name = %(template)s)"
+	)
+	values = {"template": template}
+
+	count = frappe.db.sql(f"SELECT COUNT(*) FROM {join} WHERE {where}", values)[0][0]
+	if count:
+		frappe.db.sql(f"UPDATE {join} SET pii.item_tax_template = %(template)s WHERE {where}", values)
 	return count
