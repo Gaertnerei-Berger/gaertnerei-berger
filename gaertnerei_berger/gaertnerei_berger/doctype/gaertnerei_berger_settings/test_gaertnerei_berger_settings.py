@@ -8,6 +8,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from gaertnerei_berger.gaertnerei_berger.doctype.gaertnerei_berger_settings.gaertnerei_berger_settings import (
 	SETTINGS_DOCTYPE,
+	run_purchase_invoice_datev_backfill,
 	run_sales_invoice_datev_backfill,
 )
 
@@ -132,6 +133,91 @@ class TestGaertnereiBergerSettings(FrappeTestCase):
 	def test_requires_system_manager(self):
 		frappe.set_user("Guest")
 		self.assertRaises(frappe.PermissionError, run_sales_invoice_datev_backfill)
+
+
+class TestPurchaseInvoiceDatevBackfill(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		commit_patcher = patch.object(frappe.db, "commit")
+		commit_patcher.start()
+		self.addCleanup(commit_patcher.stop)
+
+		_insert(
+			"Company", name="_Test GB Co", company_name="_Test GB Co", abbr="_TGBC", default_currency="EUR"
+		)
+		_insert("Account", name="_Test GB Creditors", account_number="70000")
+		_insert("Account", name="_Test GB Expense", account_number="5400")
+		_insert("Item Tax Template", name="_Test GB igE", company="_Test GB Co", custom_bu_schlussel="94")
+		_insert("Item Tax Template", name="_Test GB VSt 19", company="_Test GB Co", custom_bu_schlussel="9")
+		frappe.db.set_single_value(
+			SETTINGS_DOCTYPE, {"pi_datev_backfill_done": 0, "pi_item_tax_template": "_Test GB igE"}
+		)
+
+		for name, docstatus in (("_Test GB PI Submitted", 1), ("_Test GB PI Draft", 0)):
+			_insert(
+				"Purchase Invoice",
+				name=name,
+				company="_Test GB Co",
+				credit_to="_Test GB Creditors",
+				docstatus=docstatus,
+			)
+		# No template on a submitted invoice: gets the igE template and its BU-Schlüssel.
+		_insert_pi_item("_Test GB PI Submitted", "_Test GB PII No Template")
+		# Has a template: keeps it.
+		_insert_pi_item("_Test GB PI Submitted", "_Test GB PII 19", item_tax_template="_Test GB VSt 19")
+		# Draft: the next save would recalculate taxes, so no template is set.
+		_insert_pi_item("_Test GB PI Draft", "_Test GB PII Draft")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+
+	def test_sets_template_and_fills_datev_fields(self):
+		results = run_purchase_invoice_datev_backfill()
+
+		self.assertEqual(
+			frappe.db.get_value("Purchase Invoice", "_Test GB PI Submitted", "custom_datev_account_no"),
+			"70000",
+		)
+		fields = ["item_tax_template", "custom_datev_account_no", "custom_bu_schlussel", "modified"]
+		self.assertEqual(
+			_row("Purchase Invoice Item", "_Test GB PII No Template", fields),
+			("_Test GB igE", "5400", "94", "2020-01-01 10:00:00"),
+		)
+		self.assertEqual(
+			_row("Purchase Invoice Item", "_Test GB PII 19", fields),
+			("_Test GB VSt 19", "5400", "9", "2020-01-01 10:00:00"),
+		)
+		self.assertEqual(
+			_row("Purchase Invoice Item", "_Test GB PII Draft", fields),
+			(None, "5400", None, "2020-01-01 10:00:00"),
+		)
+		self.assertEqual(results["Purchase Invoice Item: Item Tax Template"], 1)
+
+		self.assertTrue(frappe.db.get_single_value(SETTINGS_DOCTYPE, "pi_datev_backfill_done", cache=False))
+		self.assertRaises(frappe.ValidationError, run_purchase_invoice_datev_backfill)
+
+	def test_refuses_without_template(self):
+		frappe.db.set_single_value(SETTINGS_DOCTYPE, "pi_item_tax_template", None)
+		self.assertRaises(frappe.ValidationError, run_purchase_invoice_datev_backfill)
+		self.assertFalse(frappe.db.get_single_value(SETTINGS_DOCTYPE, "pi_datev_backfill_done", cache=False))
+
+
+def _row(doctype, name, fields):
+	values = frappe.db.get_value(doctype, name, fields)
+	return tuple(str(v) if k == "modified" else (v or None) for k, v in zip(fields, values, strict=True))
+
+
+def _insert_pi_item(parent, name, **values):
+	_insert(
+		"Purchase Invoice Item",
+		name=name,
+		parent=parent,
+		parenttype="Purchase Invoice",
+		parentfield="items",
+		expense_account="_Test GB Expense",
+		**values,
+	)
 
 
 def _insert(doctype, **values):
