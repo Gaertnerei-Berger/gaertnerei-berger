@@ -426,3 +426,80 @@ msgstr "Deaktivierte Kunden/Lieferanten mit Buchungen im exportierten Zeitraum. 
 #: gaertnerei_berger/gb_datev/report/datev/datev.py
 msgid "{0} {1} is disabled and left out of the master data"
 msgstr "{0} {1} ist deaktiviert und nicht in den Stammdaten enthalten"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Purchase Invoices"
+msgstr "Eingangsrechnungen"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Item Tax Template for Items without one"
+msgstr "Artikelsteuervorlage für Positionen ohne Vorlage"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Set on submitted and cancelled Purchase Invoice items that have no Item Tax Template, before the DATEV fields are filled. Usually the template for Innergemeinschaftlicher Erwerb."
+msgstr "Wird bei Positionen gebuchter und stornierter Eingangsrechnungen ohne Artikelsteuervorlage gesetzt, bevor die DATEV-Felder befüllt werden. In der Regel die Vorlage für Innergemeinschaftlichen Erwerb."
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Run once: Fill DATEV fields on Purchase Invoices"
+msgstr "Einmalig ausführen: DATEV-Felder in Eingangsrechnungen befüllen"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Fills empty DATEV fields on all existing Purchase Invoices. Can be run only once."
+msgstr "Befüllt leere DATEV-Felder in allen vorhandenen Eingangsrechnungen. Kann nur einmal ausgeführt werden."
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Purchase Invoice DATEV Backfill Executed"
+msgstr "DATEV-Befüllung Eingangsrechnungen ausgeführt"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Set automatically when the Purchase Invoice DATEV backfill has run. The backfill cannot run again while this is set."
+msgstr "Wird automatisch gesetzt, wenn die DATEV-Befüllung der Eingangsrechnungen gelaufen ist. Solange gesetzt, kann sie nicht erneut laufen."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.py
+msgid "Purchase Invoice: Account No"
+msgstr "Eingangsrechnung: Kontonummer"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.py
+msgid "Purchase Invoice Item: Account No"
+msgstr "Eingangsrechnungsposition: Kontonummer"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.py
+msgid "Purchase Invoice Item: BU-Schlüssel"
+msgstr "Eingangsrechnungsposition: BU-Schlüssel"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.py
+msgid "Purchase Invoice Item: Item Tax Template"
+msgstr "Eingangsrechnungsposition: Artikelsteuervorlage"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.py
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Select the Item Tax Template for Purchase Invoice items without one, and save, before running."
+msgstr "Bitte vor dem Ausführen die Artikelsteuervorlage für Eingangsrechnungspositionen ohne Vorlage auswählen und speichern."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Fill DATEV fields on Purchase Invoices"
+msgstr "DATEV-Felder in Eingangsrechnungen befüllen"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Sets the selected Item Tax Template on items of submitted and cancelled Purchase Invoices that have none. Then fills the empty DATEV fields of all existing Purchase Invoices: Account No (from Credit To), item Account No (from Expense Account) and item BU-Schlüssel (from Item Tax Template)."
+msgstr "Setzt die ausgewählte Artikelsteuervorlage bei Positionen gebuchter und stornierter Eingangsrechnungen, die keine haben. Befüllt danach die leeren DATEV-Felder aller vorhandenen Eingangsrechnungen: Kontonummer (aus Verbindlichkeitskonto), Positions-Kontonummer (aus Aufwandskonto) und Positions-BU-Schlüssel (aus Artikelsteuervorlage)."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Purchase Invoice DATEV backfill was executed on {0} by {1}. This operation cannot be run again."
+msgstr "Die DATEV-Befüllung der Eingangsrechnungen wurde am {0} von {1} ausgeführt. Diese Operation kann nicht erneut ausgeführt werden."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "One-time operation pending: DATEV fields on Purchase Invoices have not been filled yet."
+msgstr "Einmalige Operation ausstehend: Die DATEV-Felder der Eingangsrechnungen wurden noch nicht befüllt."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "<p><b>This is a one-time operation.</b> It can be executed only once and cannot be undone.</p><p>It sets the selected Item Tax Template on Purchase Invoice items without one, and fills empty DATEV fields (Account No, BU-Schlüssel) on all Purchase Invoices. Existing values are kept. No timestamps, amounts, taxes or GL entries are changed.</p><p>Do you want to run it now?</p>"
+msgstr "<p><b>Dies ist eine einmalige Operation.</b> Sie kann nur ein einziges Mal ausgeführt und nicht rückgängig gemacht werden.</p><p>Sie setzt die ausgewählte Artikelsteuervorlage bei Eingangsrechnungspositionen ohne Vorlage und befüllt leere DATEV-Felder (Kontonummer, BU-Schlüssel) in allen Eingangsrechnungen. Vorhandene Werte bleiben erhalten. Zeitstempel, Beträge, Steuern und Hauptbucheinträge werden nicht verändert.</p><p>Möchten Sie sie jetzt ausführen?</p>"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Filling DATEV fields on Purchase Invoices..."
+msgstr "DATEV-Felder in Eingangsrechnungen werden befüllt..."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Please save the settings first."
+msgstr "Bitte speichern Sie zuerst die Einstellungen."
