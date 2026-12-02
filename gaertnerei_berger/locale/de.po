@@ -487,3 +487,150 @@ msgstr "DATEV-Felder in Eingangsrechnungen werden befüllt..."
 #: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
 msgid "Please save the settings first."
 msgstr "Bitte speichern Sie zuerst die Einstellungen."
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Journal Entries"
+msgstr "Buchungssätze"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Account No when the Party has no Debitor/Kreditor Number"
+msgstr "Kontonummer, wenn die Partei keine Debitoren-/Kreditorennummer hat"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "For Journal Entries whose Customer or Supplier has no Debitor/Kreditor number."
+msgstr "Für Buchungssätze, deren Kunde oder Lieferant keine Debitoren-/Kreditorennummer hat."
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Use the party account's number"
+msgstr "Nummer des Partei-Kontos verwenden"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Leave for manual entry"
+msgstr "Für manuelle Eingabe freilassen"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Load account combinations"
+msgstr "Kontokombinationen laden"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Collects what is missing into the tables below. Can be repeated until the run; values you entered are kept."
+msgstr "Sammelt fehlende Werte in den Tabellen unten. Kann bis zur Ausführung wiederholt werden; eingegebene Werte bleiben erhalten."
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Loaded On"
+msgstr "Geladen am"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "BU-Schlüssel per Account Combination"
+msgstr "BU-Schlüssel je Kontokombination"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Income and expense rows of old Journal Entries without BU-Schlüssel and Item Tax Template, grouped by account and the tax accounts of the same entry. Set one BU-Schlüssel per combination, typed in or taken from an Item Tax Template. Only the BU-Schlüssel is written to the rows. Rows left blank are skipped."
+msgstr "Erlös- und Aufwandszeilen alter Buchungssätze ohne BU-Schlüssel und Artikelsteuervorlage, gruppiert nach Konto und den Steuerkonten desselben Buchungssatzes. Je Kombination einen BU-Schlüssel setzen, eingetippt oder aus einer Artikelsteuervorlage übernommen. In die Zeilen wird nur der BU-Schlüssel geschrieben. Leere Zeilen werden übersprungen."
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Account No to Enter by Hand"
+msgstr "Manuell einzugebende Kontonummer"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Journal Entries that stay without Account No, by party. Enter the Account No to write on them, or leave blank. The row without a party lists entries without a single Customer or Supplier; it is for information only."
+msgstr "Buchungssätze, die ohne Kontonummer bleiben, je Partei. Die zu setzende Kontonummer eingeben oder leer lassen. Die Zeile ohne Partei zeigt Buchungssätze ohne einzelnen Kunden oder Lieferanten; sie dient nur zur Information."
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Run once: Fill DATEV fields on Journal Entries"
+msgstr "Einmalig ausführen: DATEV-Felder in Buchungssätzen befüllen"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Fills empty DATEV fields on all existing Journal Entries. Can be run only once."
+msgstr "Befüllt leere DATEV-Felder in allen vorhandenen Buchungssätzen. Kann nur einmal ausgeführt werden."
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Journal Entry DATEV Backfill Executed"
+msgstr "DATEV-Befüllung Buchungssätze ausgeführt"
+
+#. Field in DocType 'Gaertnerei Berger Settings'
+msgid "Set automatically when the Journal Entry DATEV backfill has run. The backfill cannot run again while this is set."
+msgstr "Wird automatisch gesetzt, wenn die DATEV-Befüllung der Buchungssätze gelaufen ist. Solange gesetzt, kann sie nicht erneut laufen."
+
+#. DocType 'Gaertnerei Berger JE BU Combination'
+msgid "Gaertnerei Berger JE BU Combination"
+msgstr "Gärtnerei Berger BU-Kontokombination"
+
+#. DocType 'Gaertnerei Berger JE BU Combination'
+msgid "Tax Accounts in Entry"
+msgstr "Steuerkonten im Buchungssatz"
+
+#. DocType 'Gaertnerei Berger JE BU Combination'
+#. DocType 'Gaertnerei Berger JE Header Blank'
+msgid "Entries"
+msgstr "Buchungssätze"
+
+#. DocType 'Gaertnerei Berger JE BU Combination'
+msgid "Only used to look up the BU-Schlüssel; never written to the Journal Entry rows."
+msgstr "Dient nur zum Ermitteln des BU-Schlüssels; wird nie in die Buchungssatzzeilen geschrieben."
+
+#. DocType 'Gaertnerei Berger JE Header Blank'
+msgid "Gaertnerei Berger JE Header Blank"
+msgstr "Gärtnerei Berger fehlende Kontonummer"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/journal_entry_backfill.py
+msgid "Journal Entry Account: Account No"
+msgstr "Buchungssatzzeile: Kontonummer"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/journal_entry_backfill.py
+msgid "Journal Entry Account: BU-Schlüssel (from Item Tax Template)"
+msgstr "Buchungssatzzeile: BU-Schlüssel (aus Artikelsteuervorlage)"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/journal_entry_backfill.py
+msgid "Journal Entry Account: BU-Schlüssel (per account combination)"
+msgstr "Buchungssatzzeile: BU-Schlüssel (je Kontokombination)"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/journal_entry_backfill.py
+msgid "Journal Entry: Account No"
+msgstr "Buchungssatz: Kontonummer"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/journal_entry_backfill.py
+msgid "Journal Entry: Account No (entered by hand)"
+msgstr "Buchungssatz: Kontonummer (manuell eingegeben)"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.py
+msgid "The Journal Entry DATEV backfill has already been executed."
+msgstr "Die DATEV-Befüllung der Buchungssätze wurde bereits ausgeführt."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.py
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Load the account combinations and review them before running."
+msgstr "Bitte vor dem Ausführen die Kontokombinationen laden und prüfen."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Fill DATEV fields on Journal Entries"
+msgstr "DATEV-Felder in Buchungssätzen befüllen"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Fills the empty DATEV fields of submitted and cancelled Journal Entries: row Account No (from the account), row BU-Schlüssel (from the row's Item Tax Template, else from the table per account combination) and the header Account No (from the Debitor/Kreditor number, else as set below). First load the account combinations, review and fill the tables, save, then run."
+msgstr "Befüllt die leeren DATEV-Felder gebuchter und stornierter Buchungssätze: Zeilen-Kontonummer (aus dem Konto), Zeilen-BU-Schlüssel (aus der Artikelsteuervorlage der Zeile, sonst aus der Tabelle je Kontokombination) und die Kontonummer im Kopf (aus der Debitoren-/Kreditorennummer, sonst wie unten eingestellt). Zuerst die Kontokombinationen laden, die Tabellen prüfen und ausfüllen, speichern, dann ausführen."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Journal Entry DATEV backfill was executed on {0} by {1}. This operation cannot be run again."
+msgstr "Die DATEV-Befüllung der Buchungssätze wurde am {0} von {1} ausgeführt. Diese Operation kann nicht erneut ausgeführt werden."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "One-time operation pending: DATEV fields on Journal Entries have not been filled yet."
+msgstr "Einmalige Operation ausstehend: Die DATEV-Felder der Buchungssätze wurden noch nicht befüllt."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "<p><b>This is a one-time operation.</b> It can be executed only once and cannot be undone.</p><p>It fills empty DATEV fields (Account No, BU-Schlüssel) on all submitted and cancelled Journal Entries, using the tables as they are saved now. Existing values are kept. No accounts, amounts, rows, Item Tax Templates, timestamps or GL entries are changed.</p><p>Do you want to run it now?</p>"
+msgstr "<p><b>Dies ist eine einmalige Operation.</b> Sie kann nur ein einziges Mal ausgeführt und nicht rückgängig gemacht werden.</p><p>Sie befüllt leere DATEV-Felder (Kontonummer, BU-Schlüssel) in allen gebuchten und stornierten Buchungssätzen, mit den Tabellen in ihrem jetzt gespeicherten Stand. Vorhandene Werte bleiben erhalten. Konten, Beträge, Zeilen, Artikelsteuervorlagen, Zeitstempel und Hauptbucheinträge werden nicht verändert.</p><p>Möchten Sie sie jetzt ausführen?</p>"
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Filling DATEV fields on Journal Entries..."
+msgstr "DATEV-Felder in Buchungssätzen werden befüllt..."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "Loading account combinations..."
+msgstr "Kontokombinationen werden geladen..."
+
+#: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
+msgid "{0} account combinations and {1} parties without Account No loaded."
+msgstr "{0} Kontokombinationen und {1} Parteien ohne Kontonummer geladen."
