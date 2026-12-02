@@ -7,6 +7,8 @@ from frappe.model.document import Document
 from frappe.utils import cint, format_datetime, now_datetime
 from frappe.utils.synchronization import filelock
 
+from gaertnerei_berger.gaertnerei_berger.doctype.gaertnerei_berger_settings import journal_entry_backfill
+
 SETTINGS_DOCTYPE = "Gaertnerei Berger Settings"
 
 # (label, target table, target field, source table, link field on target, source field)
@@ -127,6 +129,62 @@ def run_purchase_invoice_datev_backfill():
 		return results
 
 	return _run_once("pi_datev_backfill", fill)
+
+
+@frappe.whitelist()
+def load_journal_entry_datev_backfill():
+	"""Collect what the Journal Entry backfill would leave blank into the settings' tables (GitLab #118).
+
+	Can be repeated until the run; values the user entered in the tables are kept.
+	"""
+	frappe.has_permission(SETTINGS_DOCTYPE, "write", throw=True)
+	_check_journal_entry_columns_exist()
+	settings = frappe.get_doc(SETTINGS_DOCTYPE)
+	if cint(settings.je_datev_backfill_done):
+		frappe.throw(_("The Journal Entry DATEV backfill has already been executed."))
+
+	journal_entry_backfill.load_journal_entry_datev_backfill(settings)
+	settings.je_datev_backfill_loaded_on = now_datetime()
+	settings.save()
+	return {
+		"combinations": len(settings.je_bu_combinations),
+		"header_blanks": len(settings.je_header_blanks),
+	}
+
+
+@frappe.whitelist()
+def run_journal_entry_datev_backfill():
+	"""Fill empty DATEV fields on all Journal Entries, once per site (GitLab #118).
+
+	Uses the tables filled by `load_journal_entry_datev_backfill` and edited by the user. Only
+	DATEV fields are written; see `journal_entry_backfill`. Only System Managers may run it. A
+	second call is refused; to allow a rerun, set `je_datev_backfill_done` back to 0.
+	"""
+	frappe.has_permission(SETTINGS_DOCTYPE, "write", throw=True)
+	_check_journal_entry_columns_exist()
+	# Read from the document: get_single_value casts an empty Datetime to "now".
+	if not frappe.get_doc(SETTINGS_DOCTYPE).je_datev_backfill_loaded_on:
+		frappe.throw(_("Load the account combinations and review them before running."))
+
+	def fill():
+		settings = frappe.get_doc(SETTINGS_DOCTYPE)
+		return journal_entry_backfill.fill_journal_entry_datev_fields(settings, _fill_empty_from_source)
+
+	return _run_once("je_datev_backfill", fill)
+
+
+def _check_journal_entry_columns_exist():
+	missing = [
+		f"{doctype}.{fieldname}"
+		for doctype, fieldname in journal_entry_backfill.REQUIRED_COLUMNS
+		if not frappe.db.has_column(doctype, fieldname)
+	]
+	if missing:
+		frappe.throw(
+			_("Cannot run the DATEV backfill. Missing columns: {0}. Run bench migrate first.").format(
+				", ".join(missing)
+			)
+		)
 
 
 def _run_once(prefix, fill):
