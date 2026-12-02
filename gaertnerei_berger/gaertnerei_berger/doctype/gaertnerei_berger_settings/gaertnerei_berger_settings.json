@@ -19,7 +19,19 @@
   "pi_datev_backfill_done",
   "pi_datev_backfill_on",
   "pi_datev_backfill_by",
-  "pi_datev_backfill_result"
+  "pi_datev_backfill_result",
+  "je_datev_backfill_section",
+  "je_datev_backfill_info",
+  "je_header_fallback",
+  "load_je_datev_backfill",
+  "je_datev_backfill_loaded_on",
+  "je_bu_combinations",
+  "je_header_blanks",
+  "run_je_datev_backfill",
+  "je_datev_backfill_done",
+  "je_datev_backfill_on",
+  "je_datev_backfill_by",
+  "je_datev_backfill_result"
  ],
  "fields": [
   {
@@ -127,12 +139,102 @@
    "fieldtype": "Small Text",
    "label": "Result",
    "read_only": 1
+  },
+  {
+   "fieldname": "je_datev_backfill_section",
+   "fieldtype": "Section Break",
+   "label": "Journal Entries"
+  },
+  {
+   "fieldname": "je_datev_backfill_info",
+   "fieldtype": "HTML",
+   "label": "Journal Entry DATEV Backfill Info"
+  },
+  {
+   "default": "Use the party account's number",
+   "description": "For Journal Entries whose Customer or Supplier has no Debitor/Kreditor number.",
+   "fieldname": "je_header_fallback",
+   "fieldtype": "Select",
+   "label": "Account No when the Party has no Debitor/Kreditor Number",
+   "options": "Use the party account's number\nLeave for manual entry",
+   "read_only_depends_on": "je_datev_backfill_done"
+  },
+  {
+   "description": "Collects what is missing into the tables below. Can be repeated until the run; values you entered are kept.",
+   "fieldname": "load_je_datev_backfill",
+   "fieldtype": "Button",
+   "label": "Load account combinations",
+   "depends_on": "eval:!doc.je_datev_backfill_done"
+  },
+  {
+   "fieldname": "je_datev_backfill_loaded_on",
+   "fieldtype": "Datetime",
+   "label": "Loaded On",
+   "read_only": 1,
+   "depends_on": "je_datev_backfill_loaded_on"
+  },
+  {
+   "cannot_add_rows": 1,
+   "description": "Income and expense rows of old Journal Entries without BU-Schlüssel and Item Tax Template, grouped by account and the tax accounts of the same entry. Set one BU-Schlüssel per combination, typed in or taken from an Item Tax Template. Only the BU-Schlüssel is written to the rows. Rows left blank are skipped.",
+   "fieldname": "je_bu_combinations",
+   "fieldtype": "Table",
+   "label": "BU-Schlüssel per Account Combination",
+   "options": "Gaertnerei Berger JE BU Combination",
+   "read_only_depends_on": "je_datev_backfill_done"
+  },
+  {
+   "cannot_add_rows": 1,
+   "description": "Journal Entries that stay without Account No, by party. Enter the Account No to write on them, or leave blank. The row without a party lists entries without a single Customer or Supplier; it is for information only.",
+   "fieldname": "je_header_blanks",
+   "fieldtype": "Table",
+   "label": "Account No to Enter by Hand",
+   "options": "Gaertnerei Berger JE Header Blank",
+   "read_only_depends_on": "je_datev_backfill_done"
+  },
+  {
+   "description": "Fills empty DATEV fields on all existing Journal Entries. Can be run only once.",
+   "fieldname": "run_je_datev_backfill",
+   "fieldtype": "Button",
+   "label": "Run once: Fill DATEV fields on Journal Entries"
+  },
+  {
+   "default": "0",
+   "description": "Set automatically when the Journal Entry DATEV backfill has run. The backfill cannot run again while this is set.",
+   "fieldname": "je_datev_backfill_done",
+   "fieldtype": "Check",
+   "label": "Journal Entry DATEV Backfill Executed",
+   "read_only": 1
+  },
+  {
+   "depends_on": "je_datev_backfill_done",
+   "description": "Date and time the backfill was run.",
+   "fieldname": "je_datev_backfill_on",
+   "fieldtype": "Datetime",
+   "label": "Executed On",
+   "read_only": 1
+  },
+  {
+   "depends_on": "je_datev_backfill_done",
+   "description": "User who ran the backfill.",
+   "fieldname": "je_datev_backfill_by",
+   "fieldtype": "Link",
+   "label": "Executed By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "depends_on": "je_datev_backfill_done",
+   "description": "Number of fields filled per DATEV field.",
+   "fieldname": "je_datev_backfill_result",
+   "fieldtype": "Small Text",
+   "label": "Result",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 00:00:00.000000",
+ "modified": "2026-12-02 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Gaertnerei Berger",
  "name": "Gaertnerei Berger Settings",
