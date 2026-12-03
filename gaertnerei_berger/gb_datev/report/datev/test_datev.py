@@ -3182,6 +3182,7 @@ class TestDatevConsultantBooking(TestCase):
 				"customer": "111 Customer",
 				"debit_to": "10111 - Customer - MC",
 				"custom_datev_account_no": "10111",
+				"taxes": [{"account_head": "3801 - Umsatzsteuer 7 % - MC"}],
 				"items": [
 					{
 						"custom_datev_account_no": "4300",
