@@ -281,6 +281,7 @@ class TestAutomaticAccountExportPipeline(AutomaticAccountTestCase):
 			debit_to=None,
 			# Mapping source: a BU on the header the Mapping would write onto every row
 			custom_bu_schlussel="3",
+			taxes=[frappe._dict(account_head="_Test Steuer")],
 			items=[self.invoice_item("4400", "3", 19), self.invoice_item("4200", "3", 19)],
 		)
 		purchase_invoice = frappe._dict(
@@ -288,6 +289,7 @@ class TestAutomaticAccountExportPipeline(AutomaticAccountTestCase):
 			company=self.company.name,
 			supplier="_Test Lieferant Automatik",
 			credit_to=None,
+			taxes=[frappe._dict(account_head="_Test Steuer")],
 			items=[self.invoice_item("5300", "8", 7), self.invoice_item("6520", "8", 7)],
 		)
 		return {
