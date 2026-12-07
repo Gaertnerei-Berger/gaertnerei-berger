@@ -570,6 +570,16 @@ class TestJournalEntryDatev(FrappeTestCase):
 		self.assertTrue(preview["grouped"])
 		self.assertTrue(is_party_less_journal_entry(doc))
 
+	def test_sync_header_stays_empty_for_one_account_against_itself(self):
+		# Header 1200/1200 would let the Journal Entry - Both mapping overwrite 9090
+		doc = self.make_transfer_doc(haben_account="Bank - _C")
+
+		preview = self.sync_transfer_header(doc)
+
+		self.assertEqual(doc.custom_datev_account_no, "")
+		self.assertEqual(doc.custom_datev_against_account_no, "")
+		self.assertFalse(preview["grouped"])
+
 	def test_sync_header_clears_against_account_for_non_transfer_shape(self):
 		# Without a Cash/Bank account type the Bank row is a plain asset (#119 does not apply)
 		doc = self.make_transfer_doc(haben_account="Sales - _C")
