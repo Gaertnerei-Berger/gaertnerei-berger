@@ -51,6 +51,7 @@ Consultant Booking orientation (submitted vouchers only):
 | Journal Entry sales | Erlöskonto | Debitor | H |
 | Journal Entry purchase | Aufwand | Kreditor | S |
 | Journal Entry transfer (no party) | Soll-Konto | Haben-Konto | S |
+| Journal Entry cash booking (no party) | Soll-Konto | Haben-Konto | S |
 
 - **SI / PI:** grouping owns Konto / Gegenkonto / BU / Umsatz; Mapping is metadata only (`Both`). S/H refers to Konto, so invoices are Debitor S / Kreditor H; returns flip. Only rows on the invoice side (Debitor S / Kreditor H) carry a Fälligkeit; Gutschriften, payments and write-offs never do.
 - **PE / JE:** Mapping owns Konto / Gegenkonto / BU; PE uses `custom_datev_*` (party side = Personenkonto).
