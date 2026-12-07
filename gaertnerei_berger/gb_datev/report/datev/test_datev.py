@@ -1491,6 +1491,24 @@ class TestDatevSalesInvoiceGrouping(TestCase):
 		self.assertEqual(grouped[0]["Konto"], "1800")
 		self.assertEqual(grouped[0]["Gegenkonto (ohne BU-Schlüssel)"], "1600")
 
+	def test_transfer_on_one_account_against_itself_stays_raw(self):
+		# ACC-JV-2026-00044: 1200 Bank an 1200 Bank would export Konto = Gegenkonto
+		transactions = self.make_transfer_journal_entry_transactions(
+			"ACC-JV-2026-00044", soll_konto="1800", haben_konto="1800"
+		)
+		journal_entry = self.make_bank_to_cash_journal_entry(
+			"ACC-JV-2026-00044", account="Bank - _TG", party_type="Customer", party=""
+		)
+
+		grouped = self.group_transfer_journal_entry(
+			[dict(row) for row in transactions],
+			journal_entry,
+			root_types={"Bank - _TG": "Asset"},
+		)
+
+		self.assertEqual(len(grouped), 2)
+		self.assertTrue(all(row["Gegenkonto (ohne BU-Schlüssel)"] == "9090" for row in grouped))
+
 	def test_row_with_party_keeps_transfer_raw(self):
 		transactions = self.make_transfer_journal_entry_transactions("ACC-JV-2026-00014")
 		journal_entry = self.make_bank_to_cash_journal_entry(

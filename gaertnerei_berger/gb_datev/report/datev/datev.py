@@ -1522,6 +1522,10 @@ def get_grouped_journal_entry_transfer_rows(voucher_rows, soll_row, haben_row):
 	gegenkonto = get_journal_entry_export_account_number(haben_row)
 	if not konto or not gegenkonto:
 		return voucher_rows
+	if konto == gegenkonto:
+		# DATEV rejects Konto = Gegenkonto; a booking on one account against itself
+		# is most likely an error and stays visible as raw rows (GitLab #119)
+		return voucher_rows
 
 	# GL row order within a voucher is not deterministic; base on the Soll row
 	base_row = next(
