@@ -10,6 +10,7 @@ from gaertnerei_berger.gb_datev.journal_entry import (
 	clear_datev_fields_on_tax_rows,
 	get_item_tax_template_details,
 	get_journal_entry_datev_preview,
+	is_party_less_journal_entry,
 	sync_datev_tax_lines,
 	sync_journal_entry_header_datev_account_no,
 )
@@ -530,6 +531,10 @@ class TestJournalEntryDatev(FrappeTestCase):
 				"gaertnerei_berger.gb_datev.journal_entry.get_journal_entry_export_account_number",
 				side_effect=lambda row: account_numbers.get(row.account, ""),
 			),
+			patch(
+				"gaertnerei_berger.gb_datev.report.datev.datev.get_journal_entry_export_account_number",
+				side_effect=lambda row: account_numbers.get(row.account, ""),
+			),
 		):
 			sync_journal_entry_header_datev_account_no(doc)
 			return get_journal_entry_datev_preview(doc)
@@ -556,6 +561,28 @@ class TestJournalEntryDatev(FrappeTestCase):
 		self.assertEqual(doc.custom_datev_account_no, "1800")
 		self.assertEqual(doc.custom_datev_against_account_no, "4400")
 		self.assertTrue(preview["grouped"])
+
+	def test_sync_header_ignores_party_type_without_party(self):
+		# GitLab #119: a leftover Party Type with an empty Party is no party
+		doc = self.make_transfer_doc()
+		doc.accounts[0].party_type = "Customer"
+
+		preview = self.sync_transfer_header(doc)
+
+		self.assertEqual(doc.custom_datev_account_no, "1800")
+		self.assertEqual(doc.custom_datev_against_account_no, "1600")
+		self.assertTrue(preview["grouped"])
+		self.assertTrue(is_party_less_journal_entry(doc))
+
+	def test_sync_header_stays_empty_for_one_account_against_itself(self):
+		# Header 1200/1200 would let the Journal Entry - Both mapping overwrite 9090
+		doc = self.make_transfer_doc(haben_account="Bank - _C")
+
+		preview = self.sync_transfer_header(doc)
+
+		self.assertEqual(doc.custom_datev_account_no, "")
+		self.assertEqual(doc.custom_datev_against_account_no, "")
+		self.assertFalse(preview["grouped"])
 
 	def test_sync_header_clears_against_account_for_non_transfer_shape(self):
 		# Without a Cash/Bank account type the Bank row is a plain asset (#119 does not apply)
