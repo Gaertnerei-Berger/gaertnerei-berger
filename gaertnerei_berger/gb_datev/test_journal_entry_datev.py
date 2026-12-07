@@ -509,8 +509,9 @@ class TestJournalEntryDatev(FrappeTestCase):
 			}
 		)
 
-	def sync_transfer_header(self, doc):
+	def sync_transfer_header(self, doc, account_types=None):
 		account_numbers = {"Bank - _C": "1800", "Cash - _C": "1600", "Sales - _C": "4400"}
+		account_types = account_types or {}
 		root_types = {"Bank - _C": "Asset", "Cash - _C": "Asset", "Sales - _C": "Income"}
 		with (
 			patch(
@@ -523,7 +524,7 @@ class TestJournalEntryDatev(FrappeTestCase):
 			),
 			patch(
 				"gaertnerei_berger.gb_datev.report.datev.datev.get_journal_entry_account_type",
-				return_value="",
+				side_effect=lambda account: account_types.get(account, ""),
 			),
 			patch(
 				"gaertnerei_berger.gb_datev.journal_entry.get_journal_entry_export_account_number",
@@ -544,7 +545,20 @@ class TestJournalEntryDatev(FrappeTestCase):
 		self.assertEqual(preview["rows"], 1)
 		self.assertEqual(preview["party_account_type"], "Both")
 
+	def test_sync_header_sets_accounts_for_party_less_cash_booking(self):
+		# GitLab #119: Bank an Erlöse; same orientation as the export row
+		doc = self.make_transfer_doc(haben_account="Sales - _C")
+
+		preview = self.sync_transfer_header(
+			doc, account_types={"Bank - _C": "Bank", "Sales - _C": "Income Account"}
+		)
+
+		self.assertEqual(doc.custom_datev_account_no, "1800")
+		self.assertEqual(doc.custom_datev_against_account_no, "4400")
+		self.assertTrue(preview["grouped"])
+
 	def test_sync_header_clears_against_account_for_non_transfer_shape(self):
+		# Without a Cash/Bank account type the Bank row is a plain asset (#119 does not apply)
 		doc = self.make_transfer_doc(haben_account="Sales - _C")
 
 		preview = self.sync_transfer_header(doc)
