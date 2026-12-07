@@ -10,6 +10,7 @@ from gaertnerei_berger.gb_datev.journal_entry import (
 	clear_datev_fields_on_tax_rows,
 	get_item_tax_template_details,
 	get_journal_entry_datev_preview,
+	is_party_less_journal_entry,
 	sync_datev_tax_lines,
 	sync_journal_entry_header_datev_account_no,
 )
@@ -543,6 +544,18 @@ class TestJournalEntryDatev(FrappeTestCase):
 		self.assertTrue(preview["grouped"])
 		self.assertEqual(preview["rows"], 1)
 		self.assertEqual(preview["party_account_type"], "Both")
+
+	def test_sync_header_ignores_party_type_without_party(self):
+		# GitLab #119: a leftover Party Type with an empty Party is no party
+		doc = self.make_transfer_doc()
+		doc.accounts[0].party_type = "Customer"
+
+		preview = self.sync_transfer_header(doc)
+
+		self.assertEqual(doc.custom_datev_account_no, "1800")
+		self.assertEqual(doc.custom_datev_against_account_no, "1600")
+		self.assertTrue(preview["grouped"])
+		self.assertTrue(is_party_less_journal_entry(doc))
 
 	def test_sync_header_clears_against_account_for_non_transfer_shape(self):
 		doc = self.make_transfer_doc(haben_account="Sales - _C")

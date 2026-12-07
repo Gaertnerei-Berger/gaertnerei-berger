@@ -13,6 +13,7 @@ from gaertnerei_berger.gb_datev.report.datev.datev import (
 	get_journal_entry_row_amount,
 	get_journal_entry_transfer_rows,
 	get_qualifying_journal_entry_grouping,
+	has_journal_entry_party,
 	is_purchase_journal_entry_party_row,
 	is_sales_journal_entry_party_row,
 )
@@ -431,4 +432,4 @@ def is_party_less_journal_entry(doc):
 	if not account_rows:
 		return False
 
-	return not any(row.get("party_type") or row.get("party") for row in account_rows)
+	return not any(has_journal_entry_party(row) for row in account_rows)

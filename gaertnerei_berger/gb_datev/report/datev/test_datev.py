@@ -1613,6 +1613,57 @@ class TestDatevSalesInvoiceGrouping(TestCase):
 			[("1800", "9090"), ("4400", "9090")],
 		)
 
+	def make_bank_to_cash_journal_entry(self, voucher_no, **cash_row_fields):
+		return frappe._dict(
+			{
+				"name": voucher_no,
+				"company": "_Test GmbH",
+				"accounts": [
+					frappe._dict(
+						dict(
+							{"account": "Cash - _TG", "debit_in_account_currency": 0, "credit_in_account_currency": 100},
+							**cash_row_fields,
+						)
+					),
+					frappe._dict(
+						{"account": "Bank - _TG", "debit_in_account_currency": 100, "credit_in_account_currency": 0}
+					),
+				],
+			}
+		)
+
+	def test_party_type_without_party_still_groups_transfer(self):
+		# GitLab #119: "Customer" left in Party Type on a Geldtransit row, Party empty
+		transactions = self.make_transfer_journal_entry_transactions("ACC-JV-2026-00099")
+		journal_entry = self.make_bank_to_cash_journal_entry(
+			"ACC-JV-2026-00099", party_type="Customer", party=""
+		)
+
+		grouped = self.group_transfer_journal_entry(
+			transactions,
+			journal_entry,
+			root_types={"Bank - _TG": "Asset", "Cash - _TG": "Asset"},
+		)
+
+		self.assertEqual(len(grouped), 1)
+		self.assertEqual(grouped[0]["Konto"], "1800")
+		self.assertEqual(grouped[0]["Gegenkonto (ohne BU-Schlüssel)"], "1600")
+
+	def test_row_with_party_keeps_transfer_raw(self):
+		transactions = self.make_transfer_journal_entry_transactions("ACC-JV-2026-00014")
+		journal_entry = self.make_bank_to_cash_journal_entry(
+			"ACC-JV-2026-00014", party_type="Customer", party="Test Customer"
+		)
+
+		grouped = self.group_transfer_journal_entry(
+			[dict(row) for row in transactions],
+			journal_entry,
+			root_types={"Bank - _TG": "Asset", "Cash - _TG": "Asset"},
+		)
+
+		self.assertEqual(len(grouped), 2)
+		self.assertTrue(all(row["Gegenkonto (ohne BU-Schlüssel)"] == "9090" for row in grouped))
+
 	def test_leaves_party_less_journal_entry_with_tax_row_untouched(self):
 		transactions = self.make_transfer_journal_entry_transactions(
 			"ACC-JV-2026-00011", soll_konto="1800", haben_konto="3806"
