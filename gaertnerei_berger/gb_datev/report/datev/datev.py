@@ -1554,7 +1554,7 @@ def get_journal_entry_transfer_rows(voucher_doc):
 		return None, None
 
 	for row in account_rows:
-		if row.get("party_type") or row.get("party"):
+		if has_journal_entry_party(row):
 			return None, None
 		if is_journal_entry_tax_row(row):
 			return None, None
@@ -1574,7 +1574,25 @@ def get_journal_entry_transfer_rows(voucher_doc):
 	if len(soll_rows) != 1 or len(haben_rows) != 1:
 		return None, None
 
+	soll_number = get_journal_entry_export_account_number(soll_rows[0])
+	if soll_number and soll_number == get_journal_entry_export_account_number(haben_rows[0]):
+		# DATEV rejects Konto = Gegenkonto; a booking on one account against itself
+		# is most likely an error and stays visible as raw rows. Checked here so the
+		# header fields stay empty too and Mapping cannot write it back (GitLab #119)
+		return None, None
+
 	return soll_rows[0], haben_rows[0]
+
+
+def has_journal_entry_party(row):
+	"""
+	True when the row names a party.
+
+	A Party Type without a Party (left over in the form, e.g. "Customer" on a
+	Geldtransit row) is no party: ERPNext books no party ledger for it, and the
+	row exports like one without Party Type (GitLab #119).
+	"""
+	return bool(row.get("party"))
 
 
 def get_journal_entry_account_root_type(account_name):
