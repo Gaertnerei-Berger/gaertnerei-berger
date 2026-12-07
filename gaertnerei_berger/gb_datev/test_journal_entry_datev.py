@@ -530,6 +530,10 @@ class TestJournalEntryDatev(FrappeTestCase):
 				"gaertnerei_berger.gb_datev.journal_entry.get_journal_entry_export_account_number",
 				side_effect=lambda row: account_numbers.get(row.account, ""),
 			),
+			patch(
+				"gaertnerei_berger.gb_datev.report.datev.datev.get_journal_entry_export_account_number",
+				side_effect=lambda row: account_numbers.get(row.account, ""),
+			),
 		):
 			sync_journal_entry_header_datev_account_no(doc)
 			return get_journal_entry_datev_preview(doc)

@@ -1574,9 +1574,8 @@ def get_journal_entry_transfer_rows(voucher_doc):
 	if len(soll_rows) != 1 or len(haben_rows) != 1:
 		return None, None
 
-	if get_journal_entry_export_account_number(soll_rows[0]) == get_journal_entry_export_account_number(
-		haben_rows[0]
-	):
+	soll_number = get_journal_entry_export_account_number(soll_rows[0])
+	if soll_number and soll_number == get_journal_entry_export_account_number(haben_rows[0]):
 		# DATEV rejects Konto = Gegenkonto; a booking on one account against itself
 		# is most likely an error and stays visible as raw rows. Checked here so the
 		# header fields stay empty too and Mapping cannot write it back (GitLab #119)
