@@ -18,6 +18,7 @@
   "column_break_6",
   "temporary_against_account_number",
   "opening_against_account_number",
+  "opening_entries",
   "section_break_bu_schluessel",
   "receive_bu_schluessel",
   "column_break_bu_schluessel",
@@ -117,6 +118,14 @@
    "fieldname": "opening_against_account_number",
    "fieldtype": "Data",
    "label": "Opening Against Account Number"
+  },
+  {
+   "default": "export",
+   "description": "export: opening bookings go into the Buchungsstapel against the Opening Against Account Number. leave_out: they are not exported, because the Steuerberater carries balances and open items forward in DATEV (Jahresübernahme); otherwise they would be booked twice. Opening bookings are GL entries marked Is Opening (e.g. from the Opening Invoice Creation Tool) and Journal Entries of type Opening Entry. Agree this with your Steuerberater.",
+   "fieldname": "opening_entries",
+   "fieldtype": "Select",
+   "label": "Opening Entries",
+   "options": "export\nleave_out"
   },
   {
    "fieldname": "section_break_bu_schluessel",
@@ -234,7 +243,7 @@
  ],
  "grid_page_length": 50,
  "links": [],
- "modified": "2026-12-11 17:00:00.000000",
+ "modified": "2026-12-11 17:30:00.000000",
  "modified_by": "Administrator",
  "module": "GB DATEV",
  "name": "DATEV Settings",
