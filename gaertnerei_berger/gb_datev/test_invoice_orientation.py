@@ -9,6 +9,7 @@ normal invoice is Debitor Soll / Kreditor Haben; DATEV rejected the old
 mixed rows with REW02890 because they read as Gutschriften.
 """
 
+import json
 from decimal import Decimal
 from unittest import TestCase
 from unittest.mock import patch
@@ -400,3 +401,84 @@ class TestDropInvoiceAccountMappingsPatch(FrappeTestCase):
 		self.assertEqual(self.columns(sales), ["Fälligkeit"])
 		self.assertEqual(self.columns(purchase), ["Beleginfo - Inhalt 5", "Fälligkeit"])
 		self.assertEqual(self.columns(payment), ["Konto"])
+
+
+class TestGrossRowsMatchGrandTotal(InvoiceExportCase):
+	"""Gross rows add up to the invoice total, so Is Paid leaves no cent open (GitLab #123)."""
+
+	VAT = "1576 - Vorsteuer 19% - _TG"
+
+	def paid_invoice(self, voucher_no, nets, grand_total, sign=1, is_return=0, konto="4530"):
+		items = [
+			frappe._dict(
+				custom_datev_account_no=konto,
+				custom_bu_schlussel="9",
+				item_tax_rate=json.dumps({self.VAT: 19}),
+				base_net_amount=Decimal(net) * sign,
+			)
+			for net in nets
+		]
+		return frappe._dict(
+			name=voucher_no,
+			company="_Test GmbH",
+			is_return=is_return,
+			due_date="2026-01-08",
+			items=items,
+			taxes=[frappe._dict(account_head=self.VAT)],
+			base_grand_total=Decimal(grand_total) * sign,
+			is_paid=1,
+			cash_bank_account="Kasse - _TG",
+			base_paid_amount=Decimal(grand_total) * sign,
+		)
+
+	def amounts(self, rows):
+		return [(row["Konto"], row[GEGENKONTO], row[SH], row[UMSATZ]) for row in rows]
+
+	def test_is_paid_invoice_nets_to_zero(self):
+		# 2 x 10,02 net: 11,92 + 11,92 gross per item, but ERPNext: 20,04 + 3,81 = 23,85
+		voucher = self.paid_invoice("ER-123", ["10.02", "10.02"], "23.85")
+		rows = self.export({("Purchase Invoice", "ER-123"): voucher}, invoice_amount_basis="gross")
+		self.assertEqual(
+			self.amounts(rows),
+			[(KREDITOR, "4530", "H", Decimal("23.85")), (KREDITOR, "1600", "S", Decimal("23.85"))],
+		)
+
+	def test_gap_goes_to_largest_row(self):
+		voucher = self.paid_invoice("ER-124", ["10.02", "10.02"], "35.75")
+		voucher["items"].append(
+			frappe._dict(
+				custom_datev_account_no="4805",
+				custom_bu_schlussel="9",
+				item_tax_rate=json.dumps({self.VAT: 19}),
+				base_net_amount=Decimal("10.00"),
+			)
+		)
+		rows = self.export({("Purchase Invoice", "ER-124"): voucher}, invoice_amount_basis="gross")
+		# 23,84 + 11,90 = 35,74; the cent goes to 4530, the larger row
+		self.assertEqual(
+			[row[UMSATZ] for row in rows[:2]],
+			[Decimal("23.85"), Decimal("11.90")],
+		)
+
+	def test_return_matches_negative_grand_total(self):
+		voucher = self.paid_invoice("ER-125", ["10.02", "10.02"], "23.85", sign=-1, is_return=1)
+		rows = self.export({("Purchase Invoice", "ER-125"): voucher}, invoice_amount_basis="gross")
+		self.assertEqual(rows[0][SH], "S")
+		self.assertEqual(rows[0][UMSATZ], Decimal("23.85"))
+
+	def test_return_with_two_lines_on_one_account_adds_up(self):
+		# Both lines negative: -11,92 + -11,92, not -11,92 + 11,92 = 0
+		voucher = self.paid_invoice("ER-128", ["10.02", "10.02"], "23.85", sign=-1, is_return=1)
+		rows = self.export({("Purchase Invoice", "ER-128"): voucher}, invoice_amount_basis="net")
+		self.assertEqual((rows[0][SH], rows[0][UMSATZ]), ("S", Decimal("20.04")))
+
+	def test_large_gap_is_left_alone(self):
+		# A charge without item account is no rounding difference
+		voucher = self.paid_invoice("ER-126", ["10.02", "10.02"], "30.00")
+		rows = self.export({("Purchase Invoice", "ER-126"): voucher}, invoice_amount_basis="gross")
+		self.assertEqual(rows[0][UMSATZ], Decimal("23.84"))
+
+	def test_net_basis_is_unchanged(self):
+		voucher = self.paid_invoice("ER-127", ["10.02", "10.02"], "23.85")
+		rows = self.export({("Purchase Invoice", "ER-127"): voucher}, invoice_amount_basis="net")
+		self.assertEqual(rows[0][UMSATZ], Decimal("20.04"))
