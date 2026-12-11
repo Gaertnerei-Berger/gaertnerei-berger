@@ -49,9 +49,44 @@ class TestReconciledPayment(TestCase):
 		]
 		return doc
 
+	def cached_value(self, doctype, name, field):
+		if doctype == "Party Type":
+			return "Receivable" if name == "Customer" else "Payable"
+		return "EUR"
+
 	def group(self, rows, payment_doc, **filters):
-		with patch(f"{DATEV_MODULE}.frappe.get_cached_value", return_value="EUR"):
+		with patch(f"{DATEV_MODULE}.frappe.get_cached_value", side_effect=self.cached_value):
 			return PaymentHelpers.group(self, rows, payment_doc, **filters)
+
+	def split(self, doc, party_rows):
+		with patch(f"{DATEV_MODULE}.frappe.get_cached_value", side_effect=self.cached_value):
+			return split_unreferenced_party_row(doc, party_rows)
+
+	def test_refund_to_customer_against_credit_note(self):
+		"""ERPNext books a refund in the payment's direction: one line, no rest."""
+		party_rows = [self.gl_row(100, "S", "10318")]
+		doc = self.reconciled_doc("Pay", ("Sales Invoice", "ACC-SINV-3", -100))
+		rows = self.split(doc, party_rows)
+		self.assertEqual(
+			[(r["Umsatz (ohne Soll/Haben-Kz)"], r[SH], r["Beleginfo - Inhalt 2"]) for r in rows],
+			[(Decimal("100.00"), "S", "ACC-SINV-3")],
+		)
+
+	def test_sales_order_advance_stays(self):
+		party_rows = [self.gl_row(100, "H", "10318")]
+		doc = self.reconciled_doc("Receive", ("Sales Order", "SAL-ORD-1", 100))
+		self.assertIs(self.split(doc, party_rows), party_rows)
+
+	def test_separate_advance_account_stays(self):
+		party_rows = [self.gl_row(100, "H", "10318")]
+		doc = self.reconciled_doc("Receive", ("Sales Invoice", "ACC-SINV-1", 100))
+		doc["book_advance_payments_in_separate_party_account"] = 1
+		self.assertIs(self.split(doc, party_rows), party_rows)
+
+	def test_cent_rounding_gives_no_rest_row(self):
+		party_rows = [self.gl_row(100, "H", "10318")]
+		doc = self.reconciled_doc("Receive", ("Sales Invoice", "ACC-SINV-1", 99.995))
+		self.assertEqual(len(self.split(doc, party_rows)), 1)
 
 	def test_reconciled_payment_gets_the_settled_document(self):
 		self.party_type, self.invoice_doctype = "Supplier", "Purchase Invoice"
@@ -106,14 +141,12 @@ class TestReconciledPayment(TestCase):
 	def test_references_larger_than_payment_stay(self):
 		party_rows = [self.gl_row(100, "H", "10318")]
 		doc = self.reconciled_doc("Receive", ("Sales Invoice", "ACC-SINV-1", 150))
-		with patch(f"{DATEV_MODULE}.frappe.get_cached_value", return_value="EUR"):
-			self.assertIs(split_unreferenced_party_row(doc, party_rows), party_rows)
+		self.assertIs(self.split(doc, party_rows), party_rows)
 
 	def test_foreign_party_currency_stays(self):
 		party_rows = [self.gl_row(100, "H", "10318")]
 		doc = self.reconciled_doc("Receive", ("Sales Invoice", "ACC-SINV-1", 100), currency="USD")
-		with patch(f"{DATEV_MODULE}.frappe.get_cached_value", return_value="EUR"):
-			self.assertIs(split_unreferenced_party_row(doc, party_rows), party_rows)
+		self.assertIs(self.split(doc, party_rows), party_rows)
 
 
 class TestCreditNoteBelegfeld(TestCase):

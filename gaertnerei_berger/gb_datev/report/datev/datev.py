@@ -71,6 +71,8 @@ PAYMENT_BELEGFELD_INVOICE = "invoice"
 # DATEV Settings "Belegfeld 1 on Credit Notes" (GitLab #121)
 CREDIT_NOTE_BELEGFELD_CREDIT_NOTE = "credit_note"
 CREDIT_NOTE_BELEGFELD_ORIGINAL_INVOICE = "original_invoice"
+# Payment Entry references that DATEV OPOS can match (GitLab #121)
+SPLIT_REFERENCE_DOCTYPES = ("Sales Invoice", "Purchase Invoice", "Journal Entry")
 
 # DATEV Settings "Include Cancelled Vouchers" / "Storno Rows" (GitLab #106)
 STORNO_MODE_GENERALUMKEHR = "generalumkehr"
@@ -1530,19 +1532,25 @@ def split_unreferenced_party_row(voucher_doc, party_rows):
 	DATEV OPOS never matched it to the invoice. The rows are rebuilt from the
 	references; an unallocated rest keeps a row of its own. Company currency
 	only, and only when the references fit into the party row.
+
+	The split follows the live Payment Entry: unreconciling it later changes
+	Belegfeld 1 in a re-export of the same period.
 	"""
-	if len(party_rows) != 1:
+	# Separate advance accounts: reconciling posts new GL entries, nothing to rebuild
+	if len(party_rows) != 1 or cint(voucher_doc.get("book_advance_payments_in_separate_party_account")):
 		return party_rows
 
 	party_row = party_rows[0]
 	if party_row.get("Beleginfo - Inhalt 2") not in (None, "", voucher_doc.name):
 		return party_rows
 
-	references = [
-		reference
-		for reference in voucher_doc.get("references") or []
-		if reference.get("reference_name") and flt(reference.get("allocated_amount"))
-	]
+	references = voucher_doc.get("references") or []
+	# Orders are advances: ERPNext keeps the Payment Entry itself as GL reference
+	if not references or any(
+		reference.get("reference_doctype") not in SPLIT_REFERENCE_DOCTYPES for reference in references
+	):
+		return party_rows
+	references = [reference for reference in references if flt(reference.get("allocated_amount"))]
 	if not references:
 		return party_rows
 
@@ -1551,8 +1559,14 @@ def split_unreferenced_party_row(voucher_doc, party_rows):
 		return party_rows
 
 	total = get_payment_party_row_signed_amount(voucher_doc, party_row)
-	allocated = [to_datev_amount(flt(reference.get("allocated_amount"))) for reference in references]
+	party_account_type = frappe.get_cached_value("Party Type", voucher_doc.party_type, "account_type")
+	allocated = [
+		get_reference_signed_amount(voucher_doc, reference, party_account_type) for reference in references
+	]
 	rest = total - sum(allocated)
+	# Each allocation is rounded on its own; a cent of difference is no rest
+	if abs(rest) <= Decimal("0.01"):
+		rest = Decimal("0")
 	if total <= 0 or rest < 0:
 		return party_rows
 
@@ -1572,6 +1586,27 @@ def split_unreferenced_party_row(voucher_doc, party_rows):
 	if rest:
 		rows.append(make_row(rest))
 	return rows
+
+
+def get_reference_signed_amount(voucher_doc, reference, party_account_type):
+	"""
+	Allocated amount of one reference, positive in the payment's own direction.
+
+	A credit note normally runs against the payment (negative). A refund, a
+	Pay entry to a customer against a credit note or a Receive entry from a
+	supplier against a debit note, is booked by ERPNext in the payment's own
+	direction (see PaymentEntry.add_party_gl_entries), so it counts positive.
+	"""
+	amount = to_datev_amount(flt(reference.get("allocated_amount")))
+	is_refund = (
+		amount < 0
+		and reference.get("reference_doctype") in ("Sales Invoice", "Purchase Invoice")
+		and (
+			(party_account_type == "Receivable" and voucher_doc.payment_type == "Pay")
+			or (party_account_type == "Payable" and voucher_doc.payment_type == "Receive")
+		)
+	)
+	return abs(amount) if is_refund else amount
 
 
 def make_payment_entry_row(party_row, konto, gegenkonto):
