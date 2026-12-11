@@ -242,6 +242,8 @@ def get_datev_export_filter_values(company):
 		"steuernummer_field": settings.get("steuernummer_field"),
 		"ust_idnr_field": settings.get("ust_idnr_field"),
 		"disabled_party_mode": settings.get("disabled_party_mode") or DISABLED_PARTY_EXPORT,
+		# Tells Personenkonten from Sachkonten, also in the report preview (GitLab #120)
+		"account_number_length": cint(settings.get("account_number_length")) or 4,
 	}
 
 
@@ -269,7 +271,7 @@ def prepare_buchungsstapel_transactions(filters):
 	transactions = apply_buchungsstapel_mapping(transactions, filters)
 	transactions = keep_soll_haben_with_personenkonto(transactions)
 	# After mapping and the S/H follow-up, so the final S/H decides
-	transactions = clear_faelligkeit_off_invoice_side(transactions)
+	transactions = clear_faelligkeit_off_invoice_side(transactions, filters)
 	# After mapping: mapping finds the voucher by Belegfeld 1
 	transactions = apply_payment_entry_belegfeld_1(transactions, filters)
 	# After grouping and mapping, so neither can bring the BU back
@@ -337,9 +339,14 @@ def keep_soll_haben_with_personenkonto(transactions):
 	return transactions
 
 
-def clear_faelligkeit_off_invoice_side(transactions):
+def clear_faelligkeit_off_invoice_side(transactions, filters=None):
 	"""
-	Drop the Fälligkeit where the Personenkonto is not on the invoice side (GitLab #97).
+	Drop the Fälligkeit where no Personenkonto is on the invoice side (GitLab #97, #120).
+
+	DATEV keeps open items only on Personenkonten. A row whose Konto and
+	Gegenkonto are both Sachkonten, e.g. an invoice of a Customer without
+	Debitor number that falls back to the receivable account (1410), loses its
+	Fälligkeit; DATEV would discard it with REW02418 anyway.
 
 	DATEV reads Debitor Soll / Kreditor Haben as an invoice and the other side as
 	a Gutschrift or payment, which may carry no Fälligkeit (REW02890). Deciding
@@ -348,24 +355,38 @@ def clear_faelligkeit_off_invoice_side(transactions):
 
 	S/H refers to Konto, so it is read the other way round when the Personenkonto
 	sits on Gegenkonto. Raw GL rows (GL mirror, ungrouped vouchers) book the party
-	account on Konto. Rows without a Customer/Supplier keep their Fälligkeit.
+	account on Konto. Rows without a Customer/Supplier keep their Fälligkeit as
+	long as they book a Personenkonto.
 	"""
+	account_number_length = cint((filters or {}).get("account_number_length") or 4)
 	for row in transactions:
 		if not row.get("Fälligkeit"):
 			continue
 
+		party_column = row.get("_datev_party_column") or "Konto"
 		invoice_side = INVOICE_SIDE_BY_PARTY_TYPE.get(row.get("Beleginfo - Art 3"))
+		# A Customer/Supplier row is judged by its own column, any other row by both
+		columns = [party_column] if invoice_side else ACCOUNT_MAP_COLUMNS
+		if not any(is_personenkonto(row.get(column), account_number_length) for column in columns):
+			row["Fälligkeit"] = None
+			continue
+
 		if not invoice_side:
 			continue
 
 		party_side = row.get("Soll/Haben-Kennzeichen")
-		if (row.get("_datev_party_column") or "Konto") != "Konto":
+		if party_column != "Konto":
 			party_side = "H" if party_side == "S" else "S"
 
 		if party_side != invoice_side:
 			row["Fälligkeit"] = None
 
 	return transactions
+
+
+def is_personenkonto(account_number, account_number_length):
+	"""Debitor/Kreditor numbers are longer than a Sachkonto (DATEV header #14)."""
+	return len(cstr(account_number).strip()) > account_number_length
 
 
 def clear_automatic_account_bu_schluessel(transactions, filters):
