@@ -47,6 +47,7 @@ ERPNEXT_DEFAULT_REMARK_PATTERN = re.compile(
 	r")",
 	re.IGNORECASE,
 )
+ERPNEXT_PLACEHOLDER_REMARK_PATTERN = re.compile(r"^\s*(?:No Remarks|Keine Anmerkungen)?\s*$", re.IGNORECASE)
 BUCHUNGSTEXT_MAX_LENGTH = 60
 
 # Party-less two-row Journal Entries on these root types export as one transfer row
@@ -412,7 +413,7 @@ def replace_default_buchungstext(transactions):
 	party ID. A remark a user wrote stays. Invoices get the party name, Purchase
 	Invoices also the supplier's bill number; payments get the party name and
 	the settled document (for a Purchase Invoice its bill number). Rows without
-	a party get an empty text instead of the placeholder.
+	a party only lose the "No Remarks" placeholder.
 	"""
 	rows = [row for row in transactions if is_erpnext_default_remark(row.get("Buchungstext"))]
 	if not rows:
@@ -424,6 +425,13 @@ def replace_default_buchungstext(transactions):
 	)
 	for row in rows:
 		party = (row.get("Beleginfo - Art 3"), row.get("Beleginfo - Inhalt 3"))
+		if not party[1]:
+			# Without a party ERPNext's text is all there is (e.g. an Internal
+			# Transfer's "… transferred from Bank to Kasse"); only the placeholder goes
+			if ERPNEXT_PLACEHOLDER_REMARK_PATTERN.match(cstr(row.get("Buchungstext"))):
+				row["Buchungstext"] = ""
+			continue
+
 		parts = [party_names.get(party) or party[1]]
 		if row.get("Beleginfo - Art 1") == "Purchase Invoice":
 			parts.append(row.get("Beleginfo - Inhalt 5"))

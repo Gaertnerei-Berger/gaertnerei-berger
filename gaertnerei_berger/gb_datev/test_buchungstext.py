@@ -126,6 +126,11 @@ class TestReplaceDefaultBuchungstext(TestCase):
 	def test_row_without_party_gets_empty_text(self):
 		self.assertEqual(self.replace(row("Journal Entry", "ACC-JV-2026-00001", "No Remarks")), [""])
 
+	def test_internal_transfer_keeps_erpnext_text(self):
+		# No party: ERPNext's text names the accounts, so it stays
+		text = "Amount EUR 500.0 transferred from 1200 - Bank to 1000 - Kasse"
+		self.assertEqual(self.replace(row("Payment Entry", "ACC-PAY-2026-00100", text)), [text])
+
 	def test_unknown_party_falls_back_to_id_and_text_is_cut(self):
 		texts = self.replace(
 			row(
