@@ -68,6 +68,9 @@ PAYMENT_LINES_PER_INVOICE = "per_invoice"
 PAYMENT_LINES_PER_PAYMENT = "per_payment"
 PAYMENT_BELEGFELD_PAYMENT_ENTRY = "payment_entry"
 PAYMENT_BELEGFELD_INVOICE = "invoice"
+# DATEV Settings "Belegfeld 1 on Credit Notes" (GitLab #121)
+CREDIT_NOTE_BELEGFELD_CREDIT_NOTE = "credit_note"
+CREDIT_NOTE_BELEGFELD_ORIGINAL_INVOICE = "original_invoice"
 
 # DATEV Settings "Include Cancelled Vouchers" / "Storno Rows" (GitLab #106)
 STORNO_MODE_GENERALUMKEHR = "generalumkehr"
@@ -250,6 +253,8 @@ def get_datev_export_filter_values(company):
 		"umsatz_decimal_separator": UMSATZ_DECIMAL_COMMA,
 		"payment_line_mode": settings.get("payment_line_mode") or PAYMENT_LINES_PER_INVOICE,
 		"payment_belegfeld_1": settings.get("payment_belegfeld_1") or PAYMENT_BELEGFELD_PAYMENT_ENTRY,
+		"credit_note_belegfeld_1": settings.get("credit_note_belegfeld_1")
+		or CREDIT_NOTE_BELEGFELD_CREDIT_NOTE,
 		"include_cancelled": cint(settings.get("include_cancelled")),
 		"storno_mode": settings.get("storno_mode") or STORNO_MODE_GENERALUMKEHR,
 		"steuernummer_field": settings.get("steuernummer_field"),
@@ -1112,6 +1117,7 @@ def get_grouped_invoice_rows(voucher_type, voucher_no, voucher_rows, filters):
 		if (filters or {}).get("invoice_amount_basis") == AMOUNT_BASIS_GROSS:
 			match_invoice_rows_to_grand_total(voucher_type, voucher_doc, rows)
 		rows.extend(get_invoice_settlement_rows(voucher_type, voucher_doc, base_row, party_konto, filters))
+		set_credit_note_offset_invoice(voucher_doc, base_row, rows)
 		return rows
 
 	return voucher_rows
@@ -1149,6 +1155,23 @@ def get_invoice_row_signed_amount(voucher_type, row):
 	amount = Decimal(str(row.get("Umsatz (ohne Soll/Haben-Kz)") or 0))
 	invoice_indicator = get_grouped_invoice_amount_indicator(voucher_type, Decimal("1"))
 	return amount if row.get("Soll/Haben-Kennzeichen") == invoice_indicator else -amount
+
+
+def set_credit_note_offset_invoice(voucher_doc, base_row, rows):
+	"""
+	Remember the invoice a credit note reduces, for "Belegfeld 1 on Credit Notes" (GitLab #121).
+
+	Only when ERPNext itself books the credit note against that invoice: its
+	party GL row names the original in against_voucher. A return that keeps its
+	own outstanding (Update Outstanding for Self) names itself and is left alone.
+	"""
+	offset_invoice = base_row.get("Beleginfo - Inhalt 2")
+	if not cint(voucher_doc.get("is_return")) or offset_invoice in (None, "", voucher_doc.name):
+		return rows
+
+	for row in rows:
+		row["_datev_offset_invoice"] = offset_invoice
+	return rows
 
 
 def get_invoice_base_row(voucher_rows):
@@ -1448,6 +1471,7 @@ def get_grouped_payment_entry_rows(voucher_no, voucher_rows, filters):
 	if not party_rows or len(other_rows) != 1:
 		return voucher_rows
 
+	party_rows = split_unreferenced_party_row(voucher_doc, party_rows)
 	bank_row = other_rows[0]
 	if len(party_rows) > 1 and not payment_party_rows_settle_bank_row(voucher_doc, party_rows, bank_row):
 		return voucher_rows
@@ -1487,6 +1511,61 @@ def get_grouped_payment_entry_rows(voucher_no, voucher_rows, filters):
 		set_payment_entry_reference(row, party_row, voucher_no)
 		rows.append(row)
 
+	return rows
+
+
+def split_unreferenced_party_row(voucher_doc, party_rows):
+	"""
+	One party row per Payment Entry reference when the GL names none (GitLab #121).
+
+	Reconciling a payment afterwards (Payment Reconciliation) updates its
+	references and the Payment Ledger, but not its GL Entries (see
+	erpnext.accounts.utils.reconcile_against_document). Its single party GL row
+	then has no against_voucher, Belegfeld 1 kept the Payment Entry number and
+	DATEV OPOS never matched it to the invoice. The rows are rebuilt from the
+	references; an unallocated rest keeps a row of its own. Company currency
+	only, and only when the references fit into the party row.
+	"""
+	if len(party_rows) != 1:
+		return party_rows
+
+	party_row = party_rows[0]
+	if party_row.get("Beleginfo - Inhalt 2") not in (None, "", voucher_doc.name):
+		return party_rows
+
+	references = [
+		reference
+		for reference in voucher_doc.get("references") or []
+		if reference.get("reference_name") and flt(reference.get("allocated_amount"))
+	]
+	if not references:
+		return party_rows
+
+	company_currency = frappe.get_cached_value("Company", voucher_doc.company, "default_currency")
+	if voucher_doc.get("party_account_currency") not in (None, "", company_currency):
+		return party_rows
+
+	total = get_payment_party_row_signed_amount(voucher_doc, party_row)
+	allocated = [to_datev_amount(flt(reference.get("allocated_amount"))) for reference in references]
+	rest = total - sum(allocated)
+	if total <= 0 or rest < 0:
+		return party_rows
+
+	# total > 0: the party row runs in the payment's own direction
+	normal_indicator = party_row.get("Soll/Haben-Kennzeichen")
+	other_indicator = "S" if normal_indicator == "H" else "H"
+
+	def make_row(amount, reference=None):
+		row = dict(party_row)
+		row["Umsatz (ohne Soll/Haben-Kz)"] = abs(amount)
+		row["Soll/Haben-Kennzeichen"] = normal_indicator if amount > 0 else other_indicator
+		row["Beleginfo - Art 2"] = reference.get("reference_doctype") if reference else None
+		row["Beleginfo - Inhalt 2"] = reference.get("reference_name") if reference else None
+		return row
+
+	rows = [make_row(amount, reference) for reference, amount in zip(references, allocated)]
+	if rest:
+		rows.append(make_row(rest))
 	return rows
 
 
@@ -1546,15 +1625,20 @@ def apply_payment_entry_belegfeld_1(transactions, filters):
 	Put the settled invoice number into Belegfeld 1 when DATEV Settings ask for it.
 
 	Lets DATEV OPOS match payment and open item. The Payment Entry number stays
-	in Beleginfo - Inhalt 1.
+	in Beleginfo - Inhalt 1. Credit notes booked against their original invoice
+	get its number the same way when "Belegfeld 1 on Credit Notes" says so.
 	"""
-	if filters.get("payment_belegfeld_1") != PAYMENT_BELEGFELD_INVOICE:
-		return transactions
+	use_payment_reference = filters.get("payment_belegfeld_1") == PAYMENT_BELEGFELD_INVOICE
+	# The original invoice on a credit note, so DATEV OPOS offsets the two (GitLab #121)
+	use_offset_invoice = filters.get("credit_note_belegfeld_1") == CREDIT_NOTE_BELEGFELD_ORIGINAL_INVOICE
 
 	for row in transactions:
-		reference = row.get("_datev_payment_reference")
+		reference = use_payment_reference and row.get("_datev_payment_reference")
+		offset_invoice = use_offset_invoice and row.get("_datev_offset_invoice")
 		if reference:
 			row["Belegfeld 1"] = reference
+		elif offset_invoice:
+			row["Belegfeld 1"] = offset_invoice
 
 	return transactions
 
