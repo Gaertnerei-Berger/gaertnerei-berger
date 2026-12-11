@@ -84,6 +84,10 @@ UST_IDNR_KEY = "_ust_idnr"
 # Remark ERPNext writes on the GL rows that reverse a voucher (make_reverse_gl_entries)
 ERPNEXT_REVERSAL_REMARK = "On cancellation of "
 
+# DATEV Settings "Opening Entries" (GitLab #122)
+OPENING_ENTRIES_EXPORT = "export"
+OPENING_ENTRIES_LEAVE_OUT = "leave_out"
+
 # DATEV Settings "Disabled Customers/Suppliers" (GitLab #76)
 DISABLED_PARTY_EXPORT = "export"
 DISABLED_PARTY_EXPORT_INACTIVE = "export_inactive"
@@ -255,6 +259,7 @@ def get_datev_export_filter_values(company):
 		"payment_belegfeld_1": settings.get("payment_belegfeld_1") or PAYMENT_BELEGFELD_PAYMENT_ENTRY,
 		"credit_note_belegfeld_1": settings.get("credit_note_belegfeld_1")
 		or CREDIT_NOTE_BELEGFELD_CREDIT_NOTE,
+		"opening_entries": settings.get("opening_entries") or OPENING_ENTRIES_EXPORT,
 		"include_cancelled": cint(settings.get("include_cancelled")),
 		"storno_mode": settings.get("storno_mode") or STORNO_MODE_GENERALUMKEHR,
 		"steuernummer_field": settings.get("steuernummer_field"),
@@ -2568,12 +2573,14 @@ def run_query(filters, extra_fields, extra_joins, extra_filters, as_dict=1):
 		AND DATE(gl.posting_date) >= %(from_date)s
 		AND DATE(gl.posting_date) <= %(to_date)s
 		{cancelled_filter}
+		{opening_filter}
 
 		{extra_filters}
 
 		ORDER BY 'Belegdatum', gl.voucher_no""".format(
 		cancelled_fields=cancelled_fields,
 		cancelled_filter=cancelled_filter,
+		opening_filter=get_opening_entries_filter(filters),
 		extra_fields=extra_fields,
 		extra_joins=extra_joins,
 		extra_filters=extra_filters,
@@ -2582,6 +2589,30 @@ def run_query(filters, extra_fields, extra_joins, extra_filters, as_dict=1):
 	gl_entries = frappe.db.sql(query, filters, as_dict=as_dict)
 
 	return gl_entries
+
+
+def get_opening_entries_filter(filters):
+	"""
+	Leave opening bookings out of the Buchungsstapel when DATEV Settings say so (GitLab #122).
+
+	When the Kanzlei carries balances and open items forward in DATEV
+	(Jahresübernahme), ERPNext's opening bookings would book them a second
+	time. Opening means GL Entry "Is Opening" (Opening Invoice Creation Tool,
+	Journal Entries with Is Opening) or a Journal Entry of type Opening Entry.
+	"""
+	if filters.get("opening_entries") != OPENING_ENTRIES_LEAVE_OUT:
+		return ""
+
+	return """
+		AND IFNULL(gl.is_opening, 'No') != 'Yes'
+		AND NOT (
+			gl.voucher_type = 'Journal Entry'
+			AND EXISTS (
+				SELECT 1 FROM `tabJournal Entry` opening_je
+				WHERE opening_je.name = gl.voucher_no AND opening_je.voucher_type = 'Opening Entry'
+			)
+		)
+	"""
 
 
 def get_cancelled_query_parts(filters):
