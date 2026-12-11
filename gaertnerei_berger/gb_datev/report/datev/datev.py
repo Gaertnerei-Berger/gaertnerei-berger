@@ -37,6 +37,18 @@ ACCOUNT_TAX_RATE_PATTERN = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 
 ACCOUNT_MAP_COLUMNS = frozenset({"Konto", "Gegenkonto (ohne BU-Schlüssel)"})
 
+# Remarks ERPNext writes itself, in English or German (GitLab #124): the
+# placeholder, the Payment Entry text and the Purchase Invoice bill text
+ERPNEXT_DEFAULT_REMARK_PATTERN = re.compile(
+	r"^\s*(?:"
+	r"(?:No Remarks|Keine Anmerkungen)\s*$"
+	r"|(?:Amount|Betrag) [A-Z]{3} -?\d"
+	r"|(?:Against Supplier Invoice|Gegen Lieferantenrechnung) "
+	r")",
+	re.IGNORECASE,
+)
+BUCHUNGSTEXT_MAX_LENGTH = 60
+
 # Party-less two-row Journal Entries on these root types export as one transfer row
 TRANSFER_ROOT_TYPES = frozenset({"Asset", "Liability", "Equity"})
 # Party-less cash booking: Kasse/Bank against one Erlös/Aufwand account (GitLab #119)
@@ -274,6 +286,8 @@ def prepare_buchungsstapel_transactions(filters):
 	transactions = clear_faelligkeit_off_invoice_side(transactions, filters)
 	# After mapping: mapping finds the voucher by Belegfeld 1
 	transactions = apply_payment_entry_belegfeld_1(transactions, filters)
+	# After mapping and Belegfeld 1, so a mapped text counts and the reference is final
+	transactions = replace_default_buchungstext(transactions)
 	# After grouping and mapping, so neither can bring the BU back
 	transactions = clear_automatic_account_bu_schluessel(transactions, filters)
 	# Last: a Storno mirrors the original's final row
@@ -387,6 +401,83 @@ def clear_faelligkeit_off_invoice_side(transactions, filters=None):
 def is_personenkonto(account_number, account_number_length):
 	"""Debitor/Kreditor numbers are longer than a Sachkonto (DATEV header #14)."""
 	return len(cstr(account_number).strip()) > account_number_length
+
+
+def replace_default_buchungstext(transactions):
+	"""
+	Replace ERPNext's own remarks in the Buchungstext with party name and document (GitLab #124).
+
+	"No Remarks", "Amount EUR 169.5 to L-0032 Transaction reference no …" or
+	"Against Supplier Invoice …" tell the StB nothing and show the internal
+	party ID. A remark a user wrote stays. Invoices get the party name, Purchase
+	Invoices also the supplier's bill number; payments get the party name and
+	the settled document (for a Purchase Invoice its bill number). Rows without
+	a party get an empty text instead of the placeholder.
+	"""
+	rows = [row for row in transactions if is_erpnext_default_remark(row.get("Buchungstext"))]
+	if not rows:
+		return transactions
+
+	party_names = get_party_names(rows)
+	bill_numbers = get_purchase_invoice_bill_numbers(
+		{get_buchungstext_reference(row) for row in rows} - {None}
+	)
+	for row in rows:
+		party = (row.get("Beleginfo - Art 3"), row.get("Beleginfo - Inhalt 3"))
+		parts = [party_names.get(party) or party[1]]
+		if row.get("Beleginfo - Art 1") == "Purchase Invoice":
+			parts.append(row.get("Beleginfo - Inhalt 5"))
+		elif row.get("Beleginfo - Art 1") == "Payment Entry":
+			reference = get_buchungstext_reference(row)
+			parts.append(bill_numbers.get(reference) or reference)
+
+		text = " ".join(cstr(part).strip() for part in parts if cstr(part).strip())
+		row["Buchungstext"] = cut_text(text.replace("\n", " "), BUCHUNGSTEXT_MAX_LENGTH)
+
+	return transactions
+
+
+def is_erpnext_default_remark(text):
+	return not cstr(text).strip() or bool(ERPNEXT_DEFAULT_REMARK_PATTERN.match(cstr(text)))
+
+
+def get_buchungstext_reference(row):
+	"""The document a payment row settles, if any."""
+	if row.get("Beleginfo - Art 1") != "Payment Entry":
+		return None
+	reference = row.get("_datev_payment_reference") or row.get("Beleginfo - Inhalt 2")
+	if not reference or reference == row.get("Beleginfo - Inhalt 1"):
+		return None
+	return reference
+
+
+def get_party_names(rows):
+	"""{(party_type, party): customer_name / supplier_name} for the rows' parties."""
+	names = {}
+	for party_type, name_field in (("Customer", "customer_name"), ("Supplier", "supplier_name")):
+		parties = {
+			row.get("Beleginfo - Inhalt 3") for row in rows if row.get("Beleginfo - Art 3") == party_type
+		}
+		parties.discard(None)
+		if not parties:
+			continue
+		for party in frappe.get_all(
+			party_type, filters={"name": ["in", list(parties)]}, fields=["name", name_field]
+		):
+			names[(party_type, party.name)] = party.get(name_field)
+	return names
+
+
+def get_purchase_invoice_bill_numbers(names):
+	if not names:
+		return {}
+	return {
+		row.name: row.bill_no
+		for row in frappe.get_all(
+			"Purchase Invoice", filters={"name": ["in", list(names)]}, fields=["name", "bill_no"]
+		)
+		if row.bill_no
+	}
 
 
 def clear_automatic_account_bu_schluessel(transactions, filters):
