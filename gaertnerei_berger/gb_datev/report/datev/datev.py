@@ -1000,7 +1000,8 @@ def get_grouped_invoice_rows(voucher_type, voucher_no, voucher_rows, filters):
 			)
 			continue
 
-		existing_amount = Decimal(str(grouped_rows[group_key]["Umsatz (ohne Soll/Haben-Kz)"]))
+		# Signed: Umsatz holds the absolute value, a return's lines are negative (GitLab #123)
+		existing_amount = get_invoice_row_signed_amount(voucher_type, grouped_rows[group_key])
 		total_amount = existing_amount + amount
 		grouped_rows[group_key]["Umsatz (ohne Soll/Haben-Kz)"] = abs(total_amount)
 		grouped_rows[group_key]["Soll/Haben-Kennzeichen"] = get_grouped_invoice_amount_indicator(
@@ -1009,10 +1010,46 @@ def get_grouped_invoice_rows(voucher_type, voucher_no, voucher_rows, filters):
 
 	if grouped_rows:
 		rows = list(grouped_rows.values())
+		if (filters or {}).get("invoice_amount_basis") == AMOUNT_BASIS_GROSS:
+			match_invoice_rows_to_grand_total(voucher_type, voucher_doc, rows)
 		rows.extend(get_invoice_settlement_rows(voucher_type, voucher_doc, base_row, party_konto, filters))
 		return rows
 
 	return voucher_rows
+
+
+def match_invoice_rows_to_grand_total(voucher_type, voucher_doc, rows):
+	"""
+	Put the rounding gap between the gross rows and the invoice total on the largest row.
+
+	Gross rows are net * (1 + rate) rounded per item, while ERPNext rounds the
+	tax once per tax row. The rows can then miss base_grand_total by a cent,
+	and an Is Paid or payment row for the grand total leaves 0,01 open in
+	DATEV OPOS (GitLab #123). A larger gap means something else is missing
+	(e.g. a charge without item account) and is left alone.
+	"""
+	grand_total = voucher_doc.get("base_grand_total")
+	if grand_total in (None, ""):
+		return rows
+
+	signed = [get_invoice_row_signed_amount(voucher_type, row) for row in rows]
+	gap = to_datev_amount(grand_total) - sum(signed)
+	max_gap = Decimal("0.01") * max(1, len(voucher_doc.get("items") or []))
+	if not gap or abs(gap) > max_gap:
+		return rows
+
+	index = max(range(len(rows)), key=lambda i: abs(signed[i]))
+	amount = signed[index] + gap
+	rows[index]["Umsatz (ohne Soll/Haben-Kz)"] = abs(amount)
+	rows[index]["Soll/Haben-Kennzeichen"] = get_grouped_invoice_amount_indicator(voucher_type, amount)
+	return rows
+
+
+def get_invoice_row_signed_amount(voucher_type, row):
+	"""Row amount with the invoice's sign: positive on the invoice side, negative on a return."""
+	amount = Decimal(str(row.get("Umsatz (ohne Soll/Haben-Kz)") or 0))
+	invoice_indicator = get_grouped_invoice_amount_indicator(voucher_type, Decimal("1"))
+	return amount if row.get("Soll/Haben-Kennzeichen") == invoice_indicator else -amount
 
 
 def get_invoice_base_row(voucher_rows):
