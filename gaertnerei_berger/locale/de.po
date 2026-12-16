@@ -650,3 +650,7 @@ msgstr "Kontokombinationen werden geladen..."
 #: gaertnerei_berger/gaertnerei_berger/doctype/gaertnerei_berger_settings/gaertnerei_berger_settings.js
 msgid "{0} account combinations and {1} parties without Account No loaded."
 msgstr "{0} Kontokombinationen und {1} Parteien ohne Kontonummer geladen."
+
+#: gaertnerei_berger/gb_datev/report/datev/datev.py
+msgid "{0} {1}: the export rows add up to {2}, the invoice total is {3}. Check the DATEV account and tax of its items."
+msgstr "{0} {1}: Die Exportzeilen ergeben {2}, der Rechnungsbetrag ist {3}. Bitte DATEV-Konto und Steuer der Positionen prüfen."
