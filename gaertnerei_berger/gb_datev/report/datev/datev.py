@@ -16,6 +16,7 @@ import frappe
 from erpnext.accounts.utils import get_fiscal_year
 from frappe import _
 from frappe.utils import cint, cstr, escape_html, flt
+from frappe.utils.caching import request_cache
 
 from gaertnerei_berger.gb_datev.master_data import is_party_tax_id_field
 from gaertnerei_berger.gb_datev.payment_entry import get_settings_bu_schluessel
@@ -651,11 +652,35 @@ def collect_used_master_data(transactions, filters):
 		for number in orphans
 	]
 
+	warnings += get_invoice_total_gap_warnings(transactions)
+
 	return {
 		"parties": {party_type: sorted(names) for party_type, names in parties.items()},
 		"account_numbers": sorted(numbers - party_numbers - set(orphans)),
 		"warnings": warnings,
 	}
+
+
+def get_invoice_total_gap_warnings(transactions):
+	"""Warnings for invoices whose export rows miss the invoice total (GitLab #125)."""
+	warnings = []
+	for row in transactions:
+		gap = row.get("_datev_total_gap")
+		if not gap:
+			continue
+
+		voucher_type, voucher_no, rows_total, expected = gap
+		warnings.append(
+			_(
+				"{0} {1}: the export rows add up to {2}, the invoice total is {3}. Check the DATEV account and tax of its items."
+			).format(
+				_(voucher_type),
+				escape_html(voucher_no),
+				frappe.format_value(rows_total, {"fieldtype": "Currency"}),
+				frappe.format_value(expected, {"fieldtype": "Currency"}),
+			)
+		)
+	return warnings
 
 
 def get_personenkonto_sql(party_account_alias, account_alias):
@@ -1061,6 +1086,7 @@ def get_grouped_invoice_rows(voucher_type, voucher_no, voucher_rows, filters):
 	base_row = get_invoice_base_row(voucher_rows)
 	party_konto = get_invoice_party_konto(voucher_type, voucher_doc, base_row, filters)
 	tax_accounts = get_invoice_tax_accounts(voucher_doc)
+	invoice_item_taxes = get_invoice_level_item_taxes(voucher_doc)
 	grouped_rows = {}
 
 	for item in voucher_doc.get("items") or []:
@@ -1068,12 +1094,15 @@ def get_grouped_invoice_rows(voucher_type, voucher_no, voucher_rows, filters):
 		if not item_konto:
 			continue
 
-		amount = get_invoice_item_amount(item, filters, tax_accounts)
+		# Tax from the invoice's Taxes and Charges table when the item has none (GitLab #125)
+		invoice_tax = None if has_item_tax_rate(item) else invoice_item_taxes.get(get_item_tax_key(item))
+
+		amount = get_invoice_item_amount(item, filters, tax_accounts, invoice_tax)
 		if amount == 0:
 			continue
 
-		bu_schluessel = item.get("custom_bu_schlussel") or ""
-		tax_grouping_key = get_invoice_item_tax_grouping_key(item)
+		bu_schluessel = item.get("custom_bu_schlussel") or get_invoice_tax_bu_schluessel(invoice_tax)
+		tax_grouping_key = get_invoice_item_tax_grouping_key(item, invoice_tax)
 		group_key = (item_konto, tax_grouping_key)
 
 		if group_key not in grouped_rows:
@@ -1099,6 +1128,7 @@ def get_grouped_invoice_rows(voucher_type, voucher_no, voucher_rows, filters):
 		rows = list(grouped_rows.values())
 		if (filters or {}).get("invoice_amount_basis") == AMOUNT_BASIS_GROSS:
 			match_invoice_rows_to_grand_total(voucher_type, voucher_doc, rows)
+		flag_invoice_total_gap(voucher_type, voucher_doc, rows, filters)
 		rows.extend(get_invoice_settlement_rows(voucher_type, voucher_doc, base_row, party_konto, filters))
 		set_credit_note_offset_invoice(voucher_doc, base_row, rows)
 		return rows
@@ -1131,6 +1161,27 @@ def match_invoice_rows_to_grand_total(voucher_type, voucher_doc, rows):
 	rows[index]["Umsatz (ohne Soll/Haben-Kz)"] = abs(amount)
 	rows[index]["Soll/Haben-Kennzeichen"] = get_grouped_invoice_amount_indicator(voucher_type, amount)
 	return rows
+
+
+def flag_invoice_total_gap(voucher_type, voucher_doc, rows, filters):
+	"""
+	Mark the first row when the invoice rows do not add up to the invoice total (GitLab #125).
+
+	Items without a DATEV account are left out of the export, and so is tax the
+	export cannot assign to an item. A rounding difference (0,01 per item) is no
+	gap. The DATEV Export lists flagged invoices as warnings.
+	"""
+	gross = (filters or {}).get("invoice_amount_basis") == AMOUNT_BASIS_GROSS
+	expected = voucher_doc.get("base_grand_total" if gross else "base_net_total")
+	if expected in (None, "") or not rows:
+		return
+
+	rows_total = sum(get_invoice_row_signed_amount(voucher_type, row) for row in rows)
+	gap = to_datev_amount(expected) - rows_total
+	if abs(gap) <= Decimal("0.01") * max(1, len(voucher_doc.get("items") or [])):
+		return
+
+	rows[0]["_datev_total_gap"] = (voucher_type, voucher_doc.get("name"), rows_total, to_datev_amount(expected))
 
 
 def get_invoice_row_signed_amount(voucher_type, row):
@@ -1237,10 +1288,13 @@ def get_invoice_tax_accounts(voucher_doc):
 	return {row.get("account_head") for row in voucher_doc.get("taxes") or [] if row.get("account_head")}
 
 
-def get_invoice_item_amount(item, filters=None, tax_accounts=None):
+def get_invoice_item_amount(item, filters=None, tax_accounts=None, invoice_tax=None):
 	net_amount = get_invoice_item_net_amount(item)
 	if (filters or {}).get("invoice_amount_basis") == AMOUNT_BASIS_GROSS:
-		tax_rate = get_invoice_item_tax_rate_total(item, tax_accounts)
+		if invoice_tax:
+			tax_rate = invoice_tax["rate"]
+		else:
+			tax_rate = get_invoice_item_tax_rate_total(item, tax_accounts)
 		gross_amount = net_amount * (Decimal("1") + tax_rate / Decimal("100"))
 		return gross_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
@@ -1288,16 +1342,100 @@ def get_invoice_item_tax_rate_total(item, tax_accounts=None):
 	return total_rate
 
 
-def get_invoice_item_tax_grouping_key(item):
+def get_invoice_item_tax_grouping_key(item, invoice_tax=None):
 	parts = []
 	for fieldname in ("item_tax_template", "item_tax_rate", "custom_bu_schlussel"):
 		value = item.get(fieldname)
-		if value in (None, "", {}, []):
+		if value in (None, "", {}, [], "{}"):
 			continue
 
 		parts.append("{}:{}".format(fieldname, normalize_invoice_grouping_value(value)))
 
+	if invoice_tax:
+		# Items taxed on the invoice level: one row per tax rate (GitLab #125)
+		parts.append("invoice_tax:{}".format(invoice_tax["key"]))
+
 	return "|".join(parts)
+
+
+def has_item_tax_rate(item):
+	"""True when the item carries its own tax rates (from an Item Tax Template)."""
+	item_tax_rate = item.get("item_tax_rate")
+	if isinstance(item_tax_rate, str):
+		try:
+			item_tax_rate = json.loads(item_tax_rate or "{}")
+		except json.JSONDecodeError:
+			return False
+
+	return isinstance(item_tax_rate, dict) and any(
+		rate not in (None, "") and Decimal(str(rate).replace(",", ".")) for rate in item_tax_rate.values()
+	)
+
+
+def get_item_tax_key(item):
+	# ERPNext keys item_wise_tax_detail by item code, or item name for items without one
+	return item.get("item_code") or item.get("item_name")
+
+
+def get_invoice_level_item_taxes(voucher_doc):
+	"""
+	Tax rate per item from the invoice's Taxes and Charges table (GitLab #125).
+
+	ERPNext stores on each tax row which item it taxed at which rate
+	(`item_wise_tax_detail`, {item: [rate, amount]}). When the tax comes from a
+	Purchase/Sales Taxes and Charges Template, this is the only place the item's
+	rate is kept. Valuation-only rows (no tax posting) and rows without a rate
+	for the item are skipped. Returns {item: {"rate", "accounts", "key"}}.
+	"""
+	taxes = {}
+	for tax in voucher_doc.get("taxes") or []:
+		if tax.get("category") == "Valuation" or not tax.get("account_head"):
+			continue
+
+		detail = tax.get("item_wise_tax_detail")
+		if isinstance(detail, str):
+			try:
+				detail = json.loads(detail or "{}")
+			except json.JSONDecodeError:
+				continue
+		if not isinstance(detail, dict):
+			continue
+
+		sign = Decimal("-1") if tax.get("add_deduct_tax") == "Deduct" else Decimal("1")
+		for item_key, value in detail.items():
+			rate = value[0] if isinstance(value, (list, tuple)) and value else value
+			if rate in (None, ""):
+				continue
+			rate = Decimal(str(rate).replace(",", "."))
+			if not rate:
+				continue
+
+			entry = taxes.setdefault(item_key, {"rate": Decimal("0"), "accounts": []})
+			entry["rate"] += sign * rate
+			entry["accounts"].append(tax.get("account_head"))
+
+	for entry in taxes.values():
+		entry["key"] = "{}:{}".format(entry["rate"].normalize(), ",".join(sorted(entry["accounts"])))
+
+	return taxes
+
+
+def get_invoice_tax_bu_schluessel(invoice_tax):
+	"""
+	BU-Schlüssel for an item taxed on the invoice level, from its tax accounts (GitLab #125).
+
+	Taken from the Item Tax Templates that use the same tax account, and only
+	when they all agree on one BU-Schlüssel. Otherwise left empty, as before.
+	"""
+	if not invoice_tax:
+		return ""
+
+	bu_by_account = get_item_tax_template_bu_schluessel_by_account()
+	candidates = set()
+	for account in invoice_tax["accounts"]:
+		candidates |= bu_by_account.get(account) or set()
+
+	return candidates.pop() if len(candidates) == 1 else ""
 
 
 def normalize_invoice_grouping_value(value):
@@ -2292,7 +2430,9 @@ def get_item_tax_template_accounts():
 	return set(build_item_tax_template_bu_schluessel_by_account(include_blank=True))
 
 
+@request_cache
 def get_item_tax_template_bu_schluessel_by_account():
+	# Once per request: invoices without Item Tax Template ask for it per item (GitLab #125)
 	return build_item_tax_template_bu_schluessel_by_account(include_blank=False)
 
 
