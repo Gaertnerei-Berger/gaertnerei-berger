@@ -18,6 +18,7 @@
   "column_break_6",
   "temporary_against_account_number",
   "opening_against_account_number",
+  "opening_entries",
   "section_break_bu_schluessel",
   "receive_bu_schluessel",
   "column_break_bu_schluessel",
@@ -26,6 +27,7 @@
   "payment_line_mode",
   "column_break_payment_lines",
   "payment_belegfeld_1",
+  "credit_note_belegfeld_1",
   "section_break_cancelled",
   "include_cancelled",
   "column_break_cancelled",
@@ -117,6 +119,14 @@
    "label": "Opening Against Account Number"
   },
   {
+   "default": "export",
+   "description": "export: opening bookings go into the Buchungsstapel against the Opening Against Account Number. leave_out: they are not exported, because the Steuerberater carries balances and open items forward in DATEV (Jahresübernahme); otherwise they would be booked twice. Opening bookings are GL entries marked Is Opening (e.g. from the Opening Invoice Creation Tool) and Journal Entries of type Opening Entry. Agree this with your Steuerberater.",
+   "fieldname": "opening_entries",
+   "fieldtype": "Select",
+   "label": "Opening Entries",
+   "options": "export\nleave_out"
+  },
+  {
    "fieldname": "section_break_bu_schluessel",
    "fieldtype": "Section Break",
    "label": "Payment BU-Schlüssel"
@@ -164,6 +174,14 @@
    "fieldtype": "Select",
    "label": "Belegfeld 1 on Payment Lines",
    "options": "payment_entry\ninvoice"
+  },
+  {
+   "default": "credit_note",
+   "description": "Document number in Belegfeld 1 of a credit note (Is Return) that ERPNext books against its original invoice. credit_note: the credit note's own number. original_invoice: the original invoice number, so DATEV OPOS offsets credit note and invoice. The credit note number stays in Beleginfo - Inhalt 1 either way. Credit notes with their own outstanding keep their own number.",
+   "fieldname": "credit_note_belegfeld_1",
+   "fieldtype": "Select",
+   "label": "Belegfeld 1 on Credit Notes",
+   "options": "credit_note\noriginal_invoice"
   },
   {
    "fieldname": "section_break_cancelled",
@@ -216,7 +234,7 @@
  ],
  "grid_page_length": 50,
  "links": [],
- "modified": "2026-11-26 12:00:00.000000",
+ "modified": "2026-12-11 17:30:00.000000",
  "modified_by": "Administrator",
  "module": "GB DATEV",
  "name": "DATEV Settings",
