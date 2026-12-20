@@ -178,6 +178,9 @@ doc_events = {
 	"Journal Entry": {
 		"validate": "gaertnerei_berger.gb_datev.journal_entry.validate_datev_fields",
 	},
+	"Purchase Invoice": {
+		"before_validate": "gaertnerei_berger.gb_datev.purchase_invoice.set_posting_date_from_bill_date",
+	},
 	"Account": {
 		"validate": "gaertnerei_berger.gb_datev.account.validate_automatic_account",
 	},

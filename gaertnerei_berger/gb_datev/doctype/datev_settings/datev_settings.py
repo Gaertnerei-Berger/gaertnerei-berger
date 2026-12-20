@@ -42,6 +42,9 @@ class DATEVSettings(Document):
 		if self.payment_belegfeld_1 not in {"payment_entry", "invoice", None, ""}:
 			throw(_("Belegfeld 1 on Payment Lines must be payment_entry or invoice."))
 
+		if self.get("purchase_invoice_belegfeld_1") not in {"name", "bill_no", None, ""}:
+			throw(_("Belegfeld 1 on Purchase Invoices must be name or bill_no."))
+
 		for fieldname in ("steuernummer_field", "ust_idnr_field"):
 			value = self.get(fieldname)
 			if value and not is_party_tax_id_field(value):

@@ -28,6 +28,10 @@
   "column_break_payment_lines",
   "payment_belegfeld_1",
   "credit_note_belegfeld_1",
+  "section_break_purchase_invoices",
+  "purchase_invoice_belegfeld_1",
+  "column_break_purchase_invoices",
+  "posting_date_from_bill_date",
   "section_break_cancelled",
   "include_cancelled",
   "column_break_cancelled",
@@ -185,6 +189,31 @@
    "options": "credit_note\noriginal_invoice"
   },
   {
+   "description": "For Purchase Invoices (GitLab #88). Agree with your Steuerberater before the first export.",
+   "fieldname": "section_break_purchase_invoices",
+   "fieldtype": "Section Break",
+   "label": "Purchase Invoices"
+  },
+  {
+   "default": "name",
+   "description": "Document number in Belegfeld 1 of a Purchase Invoice. name: the ERPNext number (ACC-PINV-…). bill_no: the supplier's invoice number (Supplier Invoice No), so the Steuerberater finds the invoice by its own number. Applies to payment and credit note lines that carry the Purchase Invoice number, too. Without a Supplier Invoice No the ERPNext number stays, and the DATEV Export shows a warning.",
+   "fieldname": "purchase_invoice_belegfeld_1",
+   "fieldtype": "Select",
+   "label": "Belegfeld 1 on Purchase Invoices",
+   "options": "name\nbill_no"
+  },
+  {
+   "fieldname": "column_break_purchase_invoices",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "When a draft Purchase Invoice is saved with a Supplier Invoice Date, its Posting Date is set to that date (Edit Posting Date and Time is ticked). DATEV takes the Belegdatum from the Posting Date and only accepts dates inside the export period. A date in a frozen or closed accounting period is left alone and a message says so.",
+   "fieldname": "posting_date_from_bill_date",
+   "fieldtype": "Check",
+   "label": "Posting Date from Supplier Invoice Date"
+  },
+  {
    "fieldname": "section_break_cancelled",
    "fieldtype": "Section Break",
    "label": "Cancelled Vouchers"
@@ -243,7 +272,7 @@
  ],
  "grid_page_length": 50,
  "links": [],
- "modified": "2026-12-11 17:30:00.000000",
+ "modified": "2026-12-20 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "GB DATEV",
  "name": "DATEV Settings",
