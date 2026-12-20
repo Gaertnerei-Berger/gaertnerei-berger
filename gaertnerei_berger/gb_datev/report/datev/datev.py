@@ -15,7 +15,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import frappe
 from erpnext.accounts.utils import get_fiscal_year
 from frappe import _
-from frappe.utils import cint, cstr, escape_html, flt
+from frappe.utils import cint, cstr, escape_html, flt, getdate
 from frappe.utils.caching import request_cache
 
 from gaertnerei_berger.gb_datev.master_data import is_party_tax_id_field
@@ -72,6 +72,11 @@ PAYMENT_BELEGFELD_INVOICE = "invoice"
 # DATEV Settings "Belegfeld 1 on Credit Notes" (GitLab #121)
 CREDIT_NOTE_BELEGFELD_CREDIT_NOTE = "credit_note"
 CREDIT_NOTE_BELEGFELD_ORIGINAL_INVOICE = "original_invoice"
+# DATEV Settings "Belegfeld 1 on Purchase Invoices" (GitLab #88)
+PURCHASE_INVOICE_BELEGFELD_NAME = "name"
+PURCHASE_INVOICE_BELEGFELD_BILL_NO = "bill_no"
+# Belegfeld 1 is DATEV's OPOS key: letters, digits and $ & % * + - / only, at most 36
+DATEV_BELEGFELD_1_PATTERN = re.compile(r"^[A-Za-z0-9_$&%*+\-/]{1,36}$")
 # Payment Entry references that DATEV OPOS can match (GitLab #121)
 SPLIT_REFERENCE_DOCTYPES = ("Sales Invoice", "Purchase Invoice", "Journal Entry")
 
@@ -257,6 +262,9 @@ def get_datev_export_filter_values(company):
 		"payment_belegfeld_1": settings.get("payment_belegfeld_1") or PAYMENT_BELEGFELD_PAYMENT_ENTRY,
 		"credit_note_belegfeld_1": settings.get("credit_note_belegfeld_1")
 		or CREDIT_NOTE_BELEGFELD_CREDIT_NOTE,
+		"purchase_invoice_belegfeld_1": settings.get("purchase_invoice_belegfeld_1")
+		or PURCHASE_INVOICE_BELEGFELD_NAME,
+		"posting_date_from_bill_date": cint(settings.get("posting_date_from_bill_date")),
 		"opening_entries": settings.get("opening_entries") or OPENING_ENTRIES_EXPORT,
 		"include_cancelled": cint(settings.get("include_cancelled")),
 		"storno_mode": settings.get("storno_mode") or STORNO_MODE_GENERALUMKEHR,
@@ -294,6 +302,8 @@ def prepare_buchungsstapel_transactions(filters):
 	transactions = clear_faelligkeit_off_invoice_side(transactions, filters)
 	# After mapping: mapping finds the voucher by Belegfeld 1
 	transactions = apply_payment_entry_belegfeld_1(transactions, filters)
+	# After the payment / credit note swap, so their Purchase Invoice numbers change too
+	transactions = apply_purchase_invoice_belegfeld_1(transactions, filters)
 	# After mapping and Belegfeld 1, so a mapped text counts and the reference is final
 	transactions = replace_default_buchungstext(transactions)
 	# After grouping and mapping, so neither can bring the BU back
@@ -653,6 +663,7 @@ def collect_used_master_data(transactions, filters):
 	]
 
 	warnings += get_invoice_total_gap_warnings(transactions)
+	warnings += get_purchase_invoice_warnings(transactions, filters)
 
 	return {
 		"parties": {party_type: sorted(names) for party_type, names in parties.items()},
@@ -1795,6 +1806,109 @@ def apply_payment_entry_belegfeld_1(transactions, filters):
 			row["Belegfeld 1"] = offset_invoice
 
 	return transactions
+
+
+def apply_purchase_invoice_belegfeld_1(transactions, filters):
+	"""
+	Put the supplier's invoice number into Belegfeld 1 when DATEV Settings ask for it (GitLab #88).
+
+	The Steuerberater looks a Purchase Invoice up by the supplier's number
+	(bill_no). Every row whose Belegfeld 1 is a Purchase Invoice gets it: the
+	invoice's own rows, and payment and credit note rows that carry the invoice
+	number for OPOS, so DATEV still matches them. The ERPNext number stays in
+	Beleginfo - Inhalt 1 (and Beleginfo - Inhalt 2 on payments).
+	A Purchase Invoice without bill_no keeps its ERPNext number; a bill_no DATEV
+	does not accept is still used. Both are flagged for the export warnings.
+	"""
+	if filters.get("purchase_invoice_belegfeld_1") != PURCHASE_INVOICE_BELEGFELD_BILL_NO:
+		return transactions
+
+	names = {row.get("Belegfeld 1") for row in transactions if row.get("Belegfeld 1")}
+	bill_numbers = get_purchase_invoice_bill_numbers_by_name(names)
+	for row in transactions:
+		name = row.get("Belegfeld 1")
+		if name not in bill_numbers:
+			continue
+		bill_no = cstr(bill_numbers[name]).strip()
+		if not bill_no:
+			row["_datev_belegfeld_warning"] = ("missing_bill_no", name, "")
+			continue
+		row["Belegfeld 1"] = bill_no
+		if not DATEV_BELEGFELD_1_PATTERN.match(bill_no):
+			row["_datev_belegfeld_warning"] = ("invalid_bill_no", name, bill_no)
+
+	return transactions
+
+
+def get_purchase_invoice_bill_numbers_by_name(names):
+	"""{Purchase Invoice name: bill_no or ""} for those of `names` that are Purchase Invoices."""
+	if not names:
+		return {}
+	return {
+		row.name: row.bill_no or ""
+		for row in frappe.get_all(
+			"Purchase Invoice", filters={"name": ["in", list(names)]}, fields=["name", "bill_no"]
+		)
+	}
+
+
+def get_purchase_invoice_warnings(transactions, filters):
+	"""
+	Warnings for Purchase Invoices the Steuerberater cannot match (GitLab #88).
+
+	Belegfeld 1 without a supplier number or with characters DATEV rejects, and
+	invoices whose Posting Date (DATEV's Belegdatum) differs from the Supplier
+	Invoice Date. Only when DATEV Settings use one of the Purchase Invoice options.
+	"""
+	uses_bill_no = filters.get("purchase_invoice_belegfeld_1") == PURCHASE_INVOICE_BELEGFELD_BILL_NO
+	if not uses_bill_no and not cint(filters.get("posting_date_from_bill_date")):
+		return []
+
+	warnings = []
+	seen = set()
+	for row in transactions:
+		flag = row.get("_datev_belegfeld_warning")
+		if not flag or flag in seen:
+			continue
+		seen.add(flag)
+		kind, name, bill_no = flag
+		if kind == "missing_bill_no":
+			warnings.append(
+				_("Purchase Invoice {0} has no Supplier Invoice No; Belegfeld 1 keeps the ERPNext number.").format(
+					escape_html(name)
+				)
+			)
+		else:
+			warnings.append(
+				_(
+					"Purchase Invoice {0}: Supplier Invoice No {1} has characters DATEV does not accept in Belegfeld 1 (only letters, digits and $ & % * + - /, at most 36). Correct it before the import."
+				).format(escape_html(name), escape_html(bill_no))
+			)
+
+	invoices = {
+		row.get("Beleginfo - Inhalt 1")
+		for row in transactions
+		if row.get("Beleginfo - Art 1") == "Purchase Invoice" and row.get("Beleginfo - Inhalt 1")
+	}
+	if invoices:
+		for invoice in frappe.get_all(
+			"Purchase Invoice",
+			filters={"name": ["in", list(invoices)], "bill_date": ["is", "set"]},
+			fields=["name", "posting_date", "bill_date"],
+			order_by="name",
+		):
+			if getdate(invoice.bill_date) != getdate(invoice.posting_date):
+				warnings.append(
+					_(
+						"Purchase Invoice {0}: Posting Date {1} differs from Supplier Invoice Date {2}. DATEV uses the Posting Date as Belegdatum."
+					).format(
+						escape_html(invoice.name),
+						frappe.format_value(invoice.posting_date, {"fieldtype": "Date"}),
+						frappe.format_value(invoice.bill_date, {"fieldtype": "Date"}),
+					)
+				)
+
+	return warnings
 
 
 def get_payment_entry_export_accounts(voucher_doc, party_row, bank_row, filters):
