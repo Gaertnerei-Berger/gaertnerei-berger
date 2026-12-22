@@ -1478,7 +1478,8 @@ def make_grouped_invoice_row(voucher_type, base_row, party_konto, item_konto, bu
 
 def get_invoice_settlement_rows(voucher_type, voucher_doc, base_row, party_konto, filters):
 	"""
-	Rows for postings ERPNext writes on the invoice itself (Is Paid, write-off).
+	Rows for postings ERPNext writes on the invoice itself (Is Paid, write-off,
+	POS payments and change).
 
 	Grouping replaces the raw GL rows with item rows, so these would be lost.
 	Orientation follows Payment Entry Pay: Kreditor on Konto, Kasse/Bank on
@@ -1487,6 +1488,9 @@ def get_invoice_settlement_rows(voucher_type, voucher_doc, base_row, party_konto
 	Rows are flagged so DATEV Mapping keeps their accounts, BU and Umsatz
 	(see get_mapping_target_column).
 	"""
+	if voucher_type == "Sales Invoice":
+		return get_pos_sales_invoice_settlement_rows(voucher_doc, base_row, party_konto, filters)
+
 	if voucher_type != "Purchase Invoice":
 		return []
 
@@ -1516,6 +1520,77 @@ def get_invoice_settlement_rows(voucher_type, voucher_doc, base_row, party_konto
 		)
 
 	return rows
+
+
+def get_pos_sales_invoice_settlement_rows(voucher_doc, base_row, party_konto, filters):
+	"""
+	Payment, change and write-off rows ERPNext posts on a POS Sales Invoice (GitLab #99).
+
+	Mirrors make_pos_gl_entries, make_gle_for_change_amount and
+	make_write_off_gl_entry. Orientation follows Payment Entry Receive:
+	Kasse/Bank on Konto, Debitor on Gegenkonto, S. Returns (negative amounts)
+	and the change paid out flip to H. The write-off goes out without BU.
+	"""
+	if not cint(voucher_doc.get("is_pos")):
+		return []
+
+	company = voucher_doc.get("company")
+	receive_bu = get_settings_bu_schluessel(company, "receive_bu_schluessel")
+	post_change_gl_entries = cint(get_post_change_gl_entries())
+	change_account = voucher_doc.get("account_for_change_amount")
+	base_change_amount = flt(voucher_doc.get("base_change_amount"))
+
+	rows = []
+	for payment in voucher_doc.get("payments") or []:
+		amount = flt(payment.get("base_amount"))
+		# Without change GL entries ERPNext books the cash payment net of the change
+		if not post_change_gl_entries and change_account and payment.get("account") == change_account:
+			amount -= base_change_amount
+		if not amount:
+			continue
+
+		rows.append(
+			make_receive_settlement_row(
+				base_row, payment.get("account"), party_konto, amount, receive_bu, filters
+			)
+		)
+
+	if post_change_gl_entries and change_account and base_change_amount:
+		rows.append(
+			make_receive_settlement_row(
+				base_row, change_account, party_konto, -base_change_amount, receive_bu, filters
+			)
+		)
+
+	write_off_amount = flt(voucher_doc.get("base_write_off_amount") or voucher_doc.get("write_off_amount"))
+	if voucher_doc.get("write_off_account") and write_off_amount:
+		rows.append(
+			make_receive_settlement_row(
+				base_row, voucher_doc.get("write_off_account"), party_konto, write_off_amount, "", filters
+			)
+		)
+
+	return rows
+
+
+def get_post_change_gl_entries():
+	return frappe.db.get_single_value("Accounts Settings", "post_change_gl_entries")
+
+
+def make_receive_settlement_row(base_row, account_name, party_konto, amount, bu_schluessel, filters):
+	row = make_invoice_settlement_row(
+		base_row=base_row,
+		konto=get_invoice_settlement_gegenkonto(account_name, filters),
+		gegenkonto=party_konto,
+		amount=amount,
+		bu_schluessel=bu_schluessel,
+	)
+	# Konto is the debited side: Kasse Soll on a payment, Haben on a refund or change
+	row["Soll/Haben-Kennzeichen"] = "S" if amount >= 0 else "H"
+	# Debitor on Gegenkonto, so clear_faelligkeit_off_invoice_side drops the due date
+	row["_datev_party_no"] = party_konto
+	row["_datev_party_column"] = "Gegenkonto (ohne BU-Schlüssel)"
+	return row
 
 
 def get_invoice_settlement_gegenkonto(account_name, filters):
