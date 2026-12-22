@@ -73,6 +73,7 @@ Default for Berger. Matches live exports such as `RG-260020`.
 
 - Groups Sales/Purchase Invoice lines by Erlös/Aufwand account + tax/BU key; the Debitor/Kreditor goes on Konto
 - Adds settlement rows for **Is Paid** payments and write-offs on Purchase Invoice (BU = Settings pay BU for the payment, blank for write-off)
+- Adds settlement rows for **POS Sales Invoices**: one per payment mode, the change (if posted separately) and the write-off; Kasse/Bank on Konto, Debitor on Gegenkonto (BU = Settings receive BU for payments and change, blank for write-off)
 - Groups Payment Entry whose party rows (one per allocated invoice / credit note, plus unallocated) net exactly to one bank row, see [Payment Lines](#payment-lines)
 - Groups qualifying Journal Entry patterns, including party-less two-row transfers between balance-sheet accounts (Bank an Kasse) and party-less cash bookings of Kasse/Bank against one Erlös/Aufwand account (GitLab #119), and two-row entries of one party against one balance-sheet account such as opening entries against 9008/9009 (GitLab #84)
 - **Konto / Gegenkonto** for PE/JE from DATEV Mapping; SI/PI from grouping (+ metadata Mapping)
