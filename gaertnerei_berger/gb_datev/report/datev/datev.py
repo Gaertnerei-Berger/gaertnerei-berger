@@ -1685,10 +1685,11 @@ def get_grouped_payment_entry_rows(voucher_no, voucher_rows, filters):
 	Export rows for one Receive/Pay Payment Entry, or its raw GL rows if unsafe.
 
 	ERPNext posts one party GL row per allocated invoice / credit note (plus one
-	for an unallocated amount) and one bank row. A single party row becomes one
-	line as before. Several party rows become one line per party row
-	(per_invoice) or one net line (per_payment), see DATEV Settings. Anything
-	else (deductions, exchange differences) stays raw.
+	for an unallocated amount), one bank row and one row per deduction (Skonto,
+	exchange gain/loss, fees). A single party row becomes one line as before.
+	Several party rows become one line per party row (per_invoice) or one net
+	line (per_payment), see DATEV Settings. Deductions become lines of their
+	own against the Personenkonto (GitLab #105). Rows that do not add up stay raw.
 	"""
 	if len(voucher_rows) < 2:
 		return voucher_rows
@@ -1699,12 +1700,17 @@ def get_grouped_payment_entry_rows(voucher_no, voucher_rows, filters):
 
 	party_rows = get_payment_entry_party_rows(voucher_rows, voucher_doc)
 	other_rows = [row for row in voucher_rows if not any(row is party_row for party_row in party_rows)]
-	if not party_rows or len(other_rows) != 1:
+	if not party_rows or not other_rows:
+		return voucher_rows
+
+	bank_row, deduction_rows = split_payment_bank_and_deduction_rows(voucher_doc, other_rows)
+	if not bank_row:
 		return voucher_rows
 
 	party_rows = split_unreferenced_party_row(voucher_doc, party_rows)
-	bank_row = other_rows[0]
-	if len(party_rows) > 1 and not payment_party_rows_settle_bank_row(voucher_doc, party_rows, bank_row):
+	if (len(party_rows) > 1 or deduction_rows) and not payment_party_rows_settle_bank_row(
+		voucher_doc, party_rows, bank_row, deduction_rows
+	):
 		return voucher_rows
 
 	# Mapping owns Konto/Gegenkonto via custom_datev_*; fall back if fields empty
@@ -1716,6 +1722,11 @@ def get_grouped_payment_entry_rows(voucher_no, voucher_rows, filters):
 		)
 	if not konto or not gegenkonto:
 		return voucher_rows
+
+	if deduction_rows:
+		return get_payment_entry_rows_with_deductions(
+			voucher_doc, party_rows, bank_row, deduction_rows, konto, gegenkonto, filters
+		)
 
 	if len(party_rows) == 1:
 		row = make_payment_entry_row(party_rows[0], konto, gegenkonto)
@@ -1733,16 +1744,126 @@ def get_grouped_payment_entry_rows(voucher_no, voucher_rows, filters):
 	rows = []
 	for party_row in party_rows:
 		amount = get_payment_party_row_signed_amount(voucher_doc, party_row)
-		row = make_payment_entry_row(party_row, konto, gegenkonto)
-		row["Umsatz (ohne Soll/Haben-Kz)"] = to_datev_amount(abs(amount))
-		# Credit notes / debit notes run against the payment direction
-		row["Soll/Haben-Kennzeichen"] = "S" if amount > 0 else "H"
-		# Mapping must keep the allocated amount instead of paid_amount
-		row["_datev_payment_line"] = True
-		set_payment_entry_reference(row, party_row, voucher_no)
-		rows.append(row)
+		rows.append(make_payment_line(voucher_doc, party_row, konto, gegenkonto, amount))
 
 	return rows
+
+
+def split_payment_bank_and_deduction_rows(voucher_doc, other_rows):
+	"""
+	(bank row, deduction rows) of a Payment Entry's non-party GL rows.
+
+	A single row is the bank row, as before. With deductions the bank row is
+	the one on the paid-to (Receive) / paid-from (Pay) account; (None, []) when
+	that is not exactly one row.
+	"""
+	if len(other_rows) == 1:
+		return other_rows[0], []
+
+	bank_number = get_payment_entry_bank_number(voucher_doc)
+	bank_rows = [row for row in other_rows if bank_number and cstr(row.get("Konto")) == bank_number]
+	if len(bank_rows) != 1:
+		return None, []
+
+	return bank_rows[0], [row for row in other_rows if row is not bank_rows[0]]
+
+
+def get_payment_entry_bank_number(voucher_doc):
+	if voucher_doc.payment_type == "Receive":
+		account, fieldname = voucher_doc.get("paid_to"), "custom_datev_account_no"
+	else:
+		account, fieldname = voucher_doc.get("paid_from"), "custom_datev_against_account_no"
+
+	return cstr(get_payment_entry_account_number(account, None) or voucher_doc.get(fieldname))
+
+
+def get_payment_entry_rows_with_deductions(
+	voucher_doc, party_rows, bank_row, deduction_rows, konto, gegenkonto, filters
+):
+	"""
+	Bank lines plus one line per deduction, against the Personenkonto (GitLab #105).
+
+	Receive with 3,00 Skonto on a 100,00 invoice: 97,00 Bank an Debitor and
+	3,00 Skonto an Debitor. The deduction line gets no BU-Schlüssel: DATEV
+	derives the tax correction from an Automatikkonto, or the Steuerberater
+	books it. Exchange gain/loss rows are exported the same way.
+
+	ERPNext does not tie a deduction to an invoice. With several party rows each
+	deduction is split over them in proportion to their amounts, so every
+	invoice keeps a bank line and its deduction share and DATEV OPOS closes it.
+	per_payment exports one bank line and one line per deduction, without
+	reference.
+	"""
+	if len(party_rows) > 1 and filters.get("payment_line_mode") == PAYMENT_LINES_PER_PAYMENT:
+		net_row = dict(party_rows[0], **{"Beleginfo - Art 2": None, "Beleginfo - Inhalt 2": None})
+		bank_amount = get_payment_other_row_signed_amount(voucher_doc, bank_row)
+		rows = [make_payment_line(voucher_doc, net_row, konto, gegenkonto, bank_amount)]
+		for deduction_row in deduction_rows:
+			amount = get_payment_other_row_signed_amount(voucher_doc, deduction_row)
+			rows.append(
+				make_payment_deduction_line(voucher_doc, net_row, deduction_row, konto, gegenkonto, amount)
+			)
+		return rows
+
+	party_amounts = [get_payment_party_row_signed_amount(voucher_doc, row) for row in party_rows]
+	shares_by_deduction = [
+		split_amount_in_proportion(get_payment_other_row_signed_amount(voucher_doc, row), party_amounts)
+		for row in deduction_rows
+	]
+
+	rows = []
+	for index, (party_row, party_amount) in enumerate(zip(party_rows, party_amounts, strict=True)):
+		shares = [shares[index] for shares in shares_by_deduction]
+		bank_amount = party_amount - sum(shares)
+		rows.append(make_payment_line(voucher_doc, party_row, konto, gegenkonto, bank_amount))
+		for deduction_row, share in zip(deduction_rows, shares, strict=True):
+			if share:
+				rows.append(
+					make_payment_deduction_line(
+						voucher_doc, party_row, deduction_row, konto, gegenkonto, share
+					)
+				)
+
+	return rows
+
+
+def split_amount_in_proportion(amount, weights):
+	"""Split `amount` by `weights` to the cent; the last share takes the rounding rest."""
+	total = sum(weights)
+	shares = [to_datev_amount(amount * weight / total) for weight in weights[:-1]]
+	return [*shares, amount - sum(shares)]
+
+
+def make_payment_line(voucher_doc, party_row, konto, gegenkonto, amount):
+	"""Bank line for one party row; `amount` is positive in the payment's direction."""
+	row = make_payment_entry_row(party_row, konto, gegenkonto)
+	row["Umsatz (ohne Soll/Haben-Kz)"] = to_datev_amount(abs(amount))
+	# Credit notes / debit notes run against the payment direction
+	row["Soll/Haben-Kennzeichen"] = "S" if amount > 0 else "H"
+	# Mapping must keep the allocated amount instead of paid_amount
+	row["_datev_payment_line"] = True
+	set_payment_entry_reference(row, party_row, voucher_doc.name)
+	return row
+
+
+def make_payment_deduction_line(voucher_doc, party_row, deduction_row, konto, gegenkonto, amount):
+	"""
+	Deduction line: the deduction account takes the bank account's place.
+
+	`amount` is positive when the deduction sits on the bank's side, like
+	Skonto. Receive: Skonto an Debitor; Pay: Kreditor an Skonto.
+	"""
+	deduction_konto = deduction_row.get("Konto")
+	if voucher_doc.payment_type == "Receive":
+		konto = deduction_konto
+	else:
+		gegenkonto = deduction_konto
+
+	row = make_payment_line(voucher_doc, party_row, konto, gegenkonto, amount)
+	del row["_datev_payment_line"]
+	# Mapping writes the payment's accounts, BU and paid_amount: none fit here
+	row["_datev_deduction_row"] = True
+	return row
 
 
 def split_unreferenced_party_row(voucher_doc, party_rows):
@@ -1869,15 +1990,26 @@ def get_payment_party_row_signed_amount(voucher_doc, party_row):
 	return amount if party_row.get("Soll/Haben-Kennzeichen") == normal_indicator else -amount
 
 
-def payment_party_rows_settle_bank_row(voucher_doc, party_rows, bank_row):
-	"""True when the party rows net exactly to the bank posting."""
+def get_payment_other_row_signed_amount(voucher_doc, row):
+	"""Bank or deduction row amount, positive on the bank's side (S on Receive, H on Pay)."""
+	amount = Decimal(str(flt(row.get("Umsatz (ohne Soll/Haben-Kz)"))))
 	bank_indicator = "S" if voucher_doc.payment_type == "Receive" else "H"
-	if bank_row.get("Soll/Haben-Kennzeichen") != bank_indicator:
+	return amount if row.get("Soll/Haben-Kennzeichen") == bank_indicator else -amount
+
+
+def payment_party_rows_settle_bank_row(voucher_doc, party_rows, bank_row, deduction_rows=()):
+	"""True when the party rows net exactly to the bank posting plus deductions."""
+	bank_amount = get_payment_other_row_signed_amount(voucher_doc, bank_row)
+	if bank_amount <= 0:
 		return False
 
 	net = sum(get_payment_party_row_signed_amount(voucher_doc, row) for row in party_rows)
-	bank_amount = Decimal(str(flt(bank_row.get("Umsatz (ohne Soll/Haben-Kz)"))))
-	return to_datev_amount(net) == to_datev_amount(bank_amount)
+	if deduction_rows and net <= 0:
+		# Nothing to split the deductions over
+		return False
+
+	deductions = sum(get_payment_other_row_signed_amount(voucher_doc, row) for row in deduction_rows)
+	return to_datev_amount(net) == to_datev_amount(bank_amount + deductions)
 
 
 def to_datev_amount(amount):
@@ -3152,7 +3284,8 @@ def get_mapping_target_column(row, map_to_column):
 	item account on Gegenkonto). A Mapping that moved one of them would not
 	move S/H along, and DATEV would read the invoice as a Gutschrift (GitLab #97).
 
-	Settlement rows (Is Paid, write-off) keep their own accounts, BU and Umsatz.
+	Settlement rows (Is Paid, write-off) and Payment Entry deduction rows
+	(Skonto, exchange gain/loss, GitLab #105) keep their own accounts, BU and Umsatz.
 	"""
 	if row.get("_datev_payment_line") and map_to_column == "Umsatz (ohne Soll/Haben-Kz)":
 		# Per-invoice payment line keeps its allocated amount, not paid_amount
@@ -3166,7 +3299,7 @@ def get_mapping_target_column(row, map_to_column):
 		# Konto = Gegenkonto (GitLab #84)
 		return None
 
-	if row.get("_datev_settlement_row") and map_to_column in (
+	if (row.get("_datev_settlement_row") or row.get("_datev_deduction_row")) and map_to_column in (
 		ACCOUNT_MAP_COLUMNS | {"BU-Schlüssel", "Umsatz (ohne Soll/Haben-Kz)"}
 	):
 		return None
